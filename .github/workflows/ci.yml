@@ -1,0 +1,33 @@
+name: Manzar Clinic ERP — Build & API QA
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: Typecheck, Production Build & 12 API Test Groups
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 (Native node:sqlite)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.15.0'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Strict TypeScript Check (Frontend + Backend)
+        run: npm run typecheck
+
+      - name: Production Bundle Build (UI + API)
+        run: npm run build
+
+      - name: Automated Business Rules & API Test Suite
+        run: npm run test:api

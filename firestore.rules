@@ -1,0 +1,100 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ============================================================
+    // Manzar General Clinic & Maternity Home — Medical ERP Rules
+    // Server-enforced immutability & zero-hard-delete guarantees
+    // ============================================================
+
+    // 1. Tamper-proof Audit Log — APPEND ONLY (Nobody can edit or delete!)
+    match /audit_logs/{docId} {
+      allow read, create: if true;
+      allow update, delete: if false;
+    }
+
+    // 2. Stock Movement Ledger — APPEND ONLY (Every stock change preserved forever!)
+    match /stock_movements/{docId} {
+      allow read, create: if true;
+      allow update, delete: if false;
+    }
+
+    // 3. Financial & Clinical Records — ZERO HARD DELETE allowed!
+    match /invoices/{docId} {
+      allow read, create, update: if true;
+      allow delete: if false;
+    }
+    match /sale_items/{docId} {
+      allow read, create, update: if true;
+      allow delete: if false;
+    }
+    match /payments/{docId} {
+      allow read, create: if true;
+      allow update, delete: if false;
+    }
+    match /purchases/{docId} {
+      allow read, create, update: if true;
+      allow delete: if false;
+    }
+    match /purchase_items/{docId} {
+      allow read, create: if true;
+      allow update, delete: if false;
+    }
+    match /supplier_payments/{docId} {
+      allow read, create: if true;
+      allow update, delete: if false;
+    }
+
+    // 4. Master & Operational Tables — Soft-delete only (no hard delete)
+    match /medicines/{docId} {
+      allow read, create, update: if true;
+      allow delete: if false;
+    }
+    match /batches/{docId} {
+      allow read, create, update: if true;
+      allow delete: if false;
+    }
+    match /companies/{docId} {
+      allow read, create, update: if true;
+      allow delete: if false;
+    }
+    match /suppliers/{docId} {
+      allow read, create, update: if true;
+      allow delete: if false;
+    }
+    match /patients/{docId} {
+      allow read, create, update: if true;
+      allow delete: if false;
+    }
+    match /users/{docId} {
+      allow read, create, update: if true;
+      allow delete: if false;
+    }
+    match /approval_requests/{docId} {
+      allow read, create, update: if true;
+      allow delete: if false;
+    }
+    match /daily_closings/{docId} {
+      allow read, create, update: if true;
+      allow delete: if false;
+    }
+    match /stock_audits/{docId} {
+      allow read, create: if true;
+      allow update, delete: if false;
+    }
+    match /settings/{docId} {
+      allow read, write: if true;
+    }
+    match /modules/{docId} {
+      allow read, write: if true;
+    }
+    match /counters/{docId} {
+      allow read, write: if true;
+    }
+
+    // 5. Temporary Rush-Hour Held Bills (deleted on resume)
+    match /held_bills/{docId} {
+      allow read, write: if true;
+    }
+  }
+}
