@@ -94,7 +94,7 @@ medicinesRouter.post('/companies', requireAuth, (req, res) => {
 medicinesRouter.get('/medicines', requireAuth, (req, res) => {
   const db = getDb();
   const bId = req.user!.branchId;
-  const canSeeCost = req.user!.role === 'OWNER' || req.user!.role === 'PURCHASE_STAFF';
+  const canSeeCost = req.user!.role === 'OWNER' || req.user!.role === 'PARTNER' || req.user!.role === 'PURCHASE_STAFF';
   const q = String(req.query.q ?? '').trim();
   const filter = String(req.query.filter ?? 'ALL').toUpperCase();
   const sort = String(req.query.sort ?? 'NAME_AZ').toUpperCase();

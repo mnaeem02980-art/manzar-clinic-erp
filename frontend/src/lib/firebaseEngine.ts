@@ -14,6 +14,7 @@ import {
 } from 'firebase/firestore';
 import { getFirestoreDb } from './firebaseConfig';
 import type { AuthUser, UserRole } from './api';
+import { ensurePhase2FirestoreSeeded, handleFirebaseClinicAndPatientRoute } from './firebaseClinicEngine';
 
 const PKT_OFFSET_MS = 5 * 60 * 60 * 1000;
 const ALLOWED_THEMES = [
@@ -190,6 +191,8 @@ function prewarmClinicStore(db: Firestore) {
     'daily_closings',
     'stock_movements',
     'audit_logs',
+    'clinic_records',
+    'clinic_expenses',
   ];
   // All 18 collections multiplex over Firestore's single HTTP/2 stream in parallel!
   for (const c of cols) {
@@ -733,6 +736,8 @@ async function getCurrentUser(db: Firestore, token: string): Promise<AuthUser> {
     role: u.role as UserRole,
     preferredTheme: u.preferred_theme || 'teal',
     maxDiscountPct: Number(u.max_discount_pct ?? 5),
+    allowedModules: Array.isArray(u.allowed_modules) ? u.allowed_modules : [],
+    canViewCnic: u.role === 'OWNER' || u.role === 'PARTNER' || Boolean(u.can_view_cnic),
   };
 }
 
@@ -779,6 +784,9 @@ async function getClinicSettings(db: Firestore) {
     auto_logout_minutes: Number(s.auto_logout_minutes || 30),
     receipt_footer: s.receipt_footer || 'Shukriya!',
     default_theme: s.default_theme || 'teal',
+    partner_name: s.partner_name || 'Dr. Tariq (Business Partner)',
+    owner_share_pct: Number(s.owner_share_pct ?? 50),
+    partner_share_pct: Number(s.partner_share_pct ?? 50),
   };
 }
 
@@ -794,7 +802,7 @@ function resolveDateRange(period: string, fromQ?: string | null, toQ?: string | 
 }
 
 async function buildMedicinesResponse(db: Firestore, user: AuthUser, params: URLSearchParams) {
-  const canSeeCost = user.role === 'OWNER' || user.role === 'PURCHASE_STAFF';
+  const canSeeCost = user.role === 'OWNER' || user.role === 'PARTNER' || user.role === 'PURCHASE_STAFF';
   const q = (params.get('q') || '').trim().toLowerCase();
   const filter = (params.get('filter') || 'ALL').toUpperCase();
   const sort = (params.get('sort') || 'NAME_AZ').toUpperCase();
@@ -1031,6 +1039,20 @@ export async function firebaseApiRequest(
 ): Promise<any> {
   const db = getFirestoreDb();
   await ensureSeeded(db);
+  const clinicHelpers = {
+    getAllDocs,
+    getClinicSettings,
+    commitFast,
+    makeFastId,
+    getPktIsoNow,
+    getPktToday,
+    getPktDateOffset,
+    roundMoney,
+    hashPasswordWeb,
+    buildAuditRecord,
+    assertRole,
+  };
+  await ensurePhase2FirestoreSeeded(db, clinicHelpers);
 
   const method = (options.method || 'GET').toUpperCase();
   const parsed = new URL(rawUrl, 'http://localhost');
@@ -1099,6 +1121,8 @@ export async function firebaseApiRequest(
       role: u.role,
       preferredTheme: u.preferred_theme || 'teal',
       maxDiscountPct: Number(u.max_discount_pct ?? 5),
+      allowedModules: Array.isArray(u.allowed_modules) ? u.allowed_modules : [],
+      canViewCnic: u.role === 'OWNER' || u.role === 'PARTNER' || Boolean(u.can_view_cnic),
     };
 
     // Single atomic batch for login timestamp + audit log (parallel with background store warm-up!)
@@ -1135,12 +1159,21 @@ export async function firebaseApiRequest(
         nearExpiryDays: settings.near_expiry_days,
         autoLogoutMinutes: settings.auto_logout_minutes,
         receiptFooter: settings.receipt_footer,
+        partnerName: settings.partner_name,
+        ownerSharePct: settings.owner_share_pct,
+        partnerSharePct: settings.partner_share_pct,
       },
     };
   }
 
   // All other routes require Auth
   const user = await getCurrentUser(db, token);
+
+  // Delegate Phase 2 Clinic & Unified Patient History/Udhaar routes cleanly
+  if (pathname.startsWith('/api/clinic/') || pathname.startsWith('/api/core/patients')) {
+    const clinicRes = await handleFirebaseClinicAndPatientRoute(db, pathname, method, qp, body, user, clinicHelpers);
+    if (clinicRes.handled) return clinicRes.data;
+  }
 
   if (pathname === '/api/auth/me' && method === 'GET') {
     prewarmClinicStore(db);
@@ -1158,6 +1191,9 @@ export async function firebaseApiRequest(
         nearExpiryDays: settings.near_expiry_days,
         autoLogoutMinutes: settings.auto_logout_minutes,
         receiptFooter: settings.receipt_footer,
+        partnerName: settings.partner_name,
+        ownerSharePct: settings.owner_share_pct,
+        partnerSharePct: settings.partner_share_pct,
       },
     };
   }
@@ -1187,7 +1223,13 @@ export async function firebaseApiRequest(
   if (pathname === '/api/core/users' && method === 'GET') {
     assertRole(user, ['OWNER']);
     const users = (await getAllDocs(db, 'users')).sort((a, b) => a.id - b.id);
-    return { users: users.map(({ password_hash: _, ...rest }) => rest) };
+    return {
+      users: users.map(({ password_hash: _, ...rest }) => ({
+        ...rest,
+        allowed_modules_list: Array.isArray(rest.allowed_modules) ? rest.allowed_modules : [],
+        can_view_cnic: rest.role === 'OWNER' || rest.role === 'PARTNER' ? 1 : Number(rest.can_view_cnic || 0),
+      })),
+    };
   }
 
   if (pathname === '/api/core/users' && method === 'POST') {
@@ -1203,6 +1245,15 @@ export async function firebaseApiRequest(
     }
     const id = makeFastId();
     const now = getPktIsoNow();
+    const allowedModules = Array.isArray(body.allowedModules) ? body.allowedModules : [];
+    const canViewCnic =
+      body.canViewCnic !== undefined
+        ? body.canViewCnic
+          ? 1
+          : 0
+        : role === 'OWNER' || role === 'PARTNER' || role === 'RECEPTION_CLINIC'
+        ? 1
+        : 0;
     const wb = writeBatch(db);
     wb.set(doc(db, 'users', String(id)), {
       id,
@@ -1214,6 +1265,8 @@ export async function firebaseApiRequest(
       password_hash: await hashPasswordWeb(password),
       preferred_theme: 'teal',
       max_discount_pct: Number(body.maxDiscountPct) || 0,
+      allowed_modules: allowedModules,
+      can_view_cnic: canViewCnic,
       is_active: 1,
       failed_attempts: 0,
       locked_until: null,
@@ -1227,8 +1280,8 @@ export async function firebaseApiRequest(
       action: 'STAFF_CREATE',
       entityType: 'USER',
       entityId: id,
-      summary: `Created staff account "${username}" (${fullName}, Role: ${role})`,
-      after: { username, fullName, role },
+      summary: `Created account "${username}" (${fullName}, Role: ${role})`,
+      after: { username, fullName, role, allowedModules, canViewCnic: Boolean(canViewCnic) },
     });
     wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
     await wb.commit();
@@ -1247,7 +1300,10 @@ export async function firebaseApiRequest(
     if (body.isActive !== undefined) updates.is_active = body.isActive ? 1 : 0;
     if (body.fullName !== undefined) updates.full_name = String(body.fullName).trim();
     if (body.role !== undefined) updates.role = body.role;
+    if (body.phone !== undefined) updates.phone = String(body.phone).trim();
     if (body.maxDiscountPct !== undefined) updates.max_discount_pct = Number(body.maxDiscountPct);
+    if (body.allowedModules !== undefined) updates.allowed_modules = Array.isArray(body.allowedModules) ? body.allowedModules : [];
+    if (body.canViewCnic !== undefined) updates.can_view_cnic = body.canViewCnic ? 1 : 0;
     if (body.unlock) {
       updates.failed_attempts = 0;
       updates.locked_until = null;
@@ -2908,7 +2964,7 @@ export async function firebaseApiRequest(
     const today = getPktToday();
     const yesterday = getPktDateOffset(-1);
     const monthStart = `${today.slice(0, 7)}-01`;
-    const isOwner = user.role === 'OWNER';
+    const isOwner = user.role === 'OWNER' || user.role === 'PARTNER';
     const [invs, saleItems, purchases, pats, approvals, users, audits, stockData] = await Promise.all([
       getAllDocs(db, 'invoices'),
       getAllDocs(db, 'sale_items'),
@@ -3014,7 +3070,7 @@ export async function firebaseApiRequest(
 
   if (pathname === '/api/pharmacy/reports/sales' && method === 'GET') {
     const range = resolveDateRange(qp.get('period') || 'daily', qp.get('from'), qp.get('to'));
-    const isOwner = user.role === 'OWNER';
+    const isOwner = user.role === 'OWNER' || user.role === 'PARTNER';
     const [invs, saleItems, users] = await Promise.all([
       getAllDocs(db, 'invoices'),
       getAllDocs(db, 'sale_items'),
@@ -3227,11 +3283,11 @@ export async function firebaseTriggerDownload(rawUrl: string, token: string): Pr
 
   if (pathname === '/api/core/backup/json' || pathname === '/api/core/backup/sqlite') {
     assertRole(user, ['OWNER']);
-    const cols = ['companies', 'suppliers', 'patients', 'medicines', 'batches', 'purchases', 'invoices', 'sale_items', 'payments', 'stock_movements', 'approval_requests', 'daily_closings', 'audit_logs'];
+    const cols = ['companies', 'suppliers', 'patients', 'clinic_records', 'clinic_expenses', 'medicines', 'batches', 'purchases', 'invoices', 'sale_items', 'payments', 'stock_movements', 'approval_requests', 'daily_closings', 'audit_logs'];
     const tables: Record<string, any[]> = {};
     for (const c of cols) tables[c] = await getAllDocs(db, c);
-    await addAudit(db, { user, module: 'CORE', action: 'BACKUP_DOWNLOAD', entityType: 'DATABASE', summary: 'Downloaded full Cloud Firestore ERP JSON backup' });
-    downloadJsonBackup({ exportedAt: getPktIsoNow(), exportedBy: user.fullName, erpVersion: '1.0.0-cloud', tables }, getPktToday());
+    await addAudit(db, { user, module: 'CORE', action: 'BACKUP_DOWNLOAD', entityType: 'DATABASE', summary: 'Downloaded full Cloud Firestore ERP JSON backup (Phase 1 + Phase 2)' });
+    downloadJsonBackup({ exportedAt: getPktIsoNow(), exportedBy: user.fullName, erpVersion: '2.0.0-cloud', tables }, getPktToday());
     return;
   }
 

@@ -305,9 +305,19 @@ tbody tr {
     box-shadow: var(--card-shadow);
   }
 
-  .surface-2 {
+  .surface-2,
+  .surface-muted {
     background-color: var(--bg-surface-2);
     border: 1px solid var(--border-color);
+  }
+
+  .accent-soft {
+    background-color: var(--accent-soft);
+    color: var(--accent-soft-text);
+  }
+
+  .accent-text {
+    color: var(--accent);
   }
 
   .sidebar-bg {
@@ -370,7 +380,8 @@ tbody tr {
     transition: background 0.25s ease;
   }
 
-  .input-field {
+  .input-field,
+  .input-c {
     background-color: var(--bg-surface-2);
     border: 1px solid var(--border-color);
     color: var(--text-primary);
@@ -382,10 +393,15 @@ tbody tr {
     transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.25s ease;
   }
 
-  .input-field:focus {
+  .input-field:focus,
+  .input-c:focus {
     border-color: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-soft);
   }
+}
+
+.divide-c > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--border-color);
 }
 
 .text-primary-c {

@@ -4,6 +4,7 @@ import express, { type Request, type Response, type NextFunction } from 'express
 import cors from 'cors';
 import { getDb } from './core/db/database.js';
 import { seedIfEmpty } from './core/db/seed.js';
+import { seedPhase2ClinicIfEmpty } from './core/db/seedPhase2.js';
 import { authRouter } from './core/auth/auth.routes.js';
 import { usersRouter } from './core/users/users.routes.js';
 import { patientsRouter } from './core/patients/patients.routes.js';
@@ -14,12 +15,14 @@ import { purchasesRouter } from './modules/pharmacy/purchases.routes.js';
 import { salesRouter } from './modules/pharmacy/sales.routes.js';
 import { approvalsRouter } from './modules/pharmacy/approvals.routes.js';
 import { reportsRouter } from './modules/pharmacy/reports.routes.js';
+import { clinicRouter } from './modules/clinic/clinic.routes.js';
 import { getPktIsoNow } from './core/utils/time.js';
 
 export function createApp() {
   // Ensure DB schema is initialized and seeded on fresh boot
   getDb();
   seedIfEmpty();
+  seedPhase2ClinicIfEmpty();
 
   const app = express();
   app.use(cors());
@@ -48,6 +51,9 @@ export function createApp() {
   app.use('/api/pharmacy', salesRouter);
   app.use('/api/pharmacy', approvalsRouter);
   app.use('/api/pharmacy', reportsRouter);
+
+  // Full Clinic & Maternity Home Routes (Phase 2 Active: OPD, Lab, Ultrasound, Operation, SVD, Nebulization, Udhaar, Expenses, Partner Profit)
+  app.use('/api/clinic', clinicRouter);
 
   // Serve built React frontend if available
   const distDir = path.resolve(import.meta.dirname, '../../dist');

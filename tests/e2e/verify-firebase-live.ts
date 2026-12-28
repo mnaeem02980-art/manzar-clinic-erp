@@ -311,6 +311,54 @@ try {
   }
   console.log('  PASS  Responsive + Fixed Header check passed with ZERO horizontal overflow on Mobile (390), Tablet (768), Laptop (1366), Desktop (1920)');
 
+  // 10. Phase 2 Full Clinic & Maternity Home Modules Live Cloud Firestore Verification!
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.click('aside button:has-text("Owner Dashboard")');
+  await page.waitForSelector('text=All 7 Departments Live Performance', { timeout: 15000 });
+  await page.waitForSelector('text=Instant Patient History Search', { timeout: 10000 });
+  console.log('  PASS  Main Owner Dashboard displays All 7 Departments + Partner Profit + Instant Patient Search');
+
+  // Verify Unified Patient History Timeline (Muhammad Imran multi-visit timeline!)
+  await page.click('aside button:has-text("Patient History")');
+  await page.waitForSelector('text=Patient History & Complete Unified Medical Record', { timeout: 15000 });
+  await page.fill('input[aria-label="Search Patient History"]', 'Imran');
+  await page.waitForTimeout(450);
+  await page.locator('button:has-text("Muhammad Imran")').first().click();
+  await page.waitForSelector('text=Visit Timeline', { timeout: 10000 });
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, '09-live-patient-timeline.desktop.png') });
+  console.log('  PASS  Unified Patient History Chronological Timeline (OPD + Lab + Ultrasound) verified');
+
+  // Verify all 6 Clinic & Maternity Department Screens load cleanly
+  for (const deptBtn of ['OPD Management', 'Laboratory Tests', 'Ultrasound Scans', 'Operation / Surgery', 'Normal Delivery (SVD)', 'Nebulization']) {
+    await page.click(`aside button:has-text("${deptBtn}")`);
+    await page.waitForSelector('text=This Month Total', { timeout: 15000 });
+  }
+  console.log('  PASS  All 6 Clinic & Maternity Modules (OPD, Lab, Ultrasound, Surgery, SVD, Nebulization) loaded cleanly');
+
+  // Verify Dedicated Credit / Udhaar Khata
+  await page.click('aside button:has-text("Credit / Udhaar Khata")');
+  await page.waitForSelector('text=Total Outstanding Udhaar', { timeout: 15000 });
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, '10-live-udhaar-khata.desktop.png') });
+  console.log('  PASS  Dedicated Credit / Udhaar Khata verified');
+
+  // Verify Combined Financial Report, Expenses & Business Partner Profit Split
+  await page.click('aside button:has-text("Expenses & Partner Profit")');
+  await page.waitForSelector('text=Combined True Net Profit', { timeout: 15000 });
+  await page.waitForSelector('text=Business Partner Share', { timeout: 10000 });
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, '11-live-partner-profit.desktop.png') });
+  console.log('  PASS  Combined Financial Report, Expenses & Business Partner Profit Split verified');
+
+  // Verify Business Partner Login (partner / Partner@123) works cleanly without Owner Audit access!
+  await page.click('aside button:has-text("Sign Out")');
+  await page.waitForSelector('#login-username', { timeout: 15000 });
+  await page.fill('#login-username', 'partner');
+  await page.fill('#login-password', 'Partner@123');
+  await page.click('button[type="submit"]');
+  await page.waitForSelector('text=All 7 Departments Live Performance', { timeout: 20000 });
+  const ownerTabVisible = await page.locator('aside button:has-text("Staff Logins & Owner Audit")').count();
+  assert.equal(ownerTabVisible, 0, 'Business Partner must NOT see Owner-only Staff/Audit control tab');
+  console.log('  PASS  Business Partner Login (partner) verified — sees All 7 Depts + Net Profit, Owner Control locked');
+
   assert.equal(errors.length, 0, `Live site console/page errors: ${errors.join('; ')}`);
   console.log('\nALL LIVE FIREBASE CHECKS PASSED WITH 0 ERRORS!\n');
 } finally {

@@ -42,7 +42,7 @@ function resolveDateRange(period: string, fromQ?: string, toQ?: string): { from:
 reportsRouter.get('/reports/dashboard', requireAuth, (req, res) => {
   const db = getDb();
   const bId = req.user!.branchId;
-  const isOwner = req.user!.role === 'OWNER';
+  const isOwner = req.user!.role === 'OWNER' || req.user!.role === 'PARTNER';
   const today = getPktToday();
   const yesterday = getPktDateOffset(-1);
   const monthStart = `${today.slice(0, 7)}-01`;
@@ -216,7 +216,7 @@ reportsRouter.get('/reports/dashboard', requireAuth, (req, res) => {
 reportsRouter.get('/reports/sales', requireAuth, (req, res) => {
   const db = getDb();
   const bId = req.user!.branchId;
-  const isOwner = req.user!.role === 'OWNER';
+  const isOwner = req.user!.role === 'OWNER' || req.user!.role === 'PARTNER';
   const period = String(req.query.period ?? 'daily');
   const range = resolveDateRange(period, req.query.from as string, req.query.to as string);
 

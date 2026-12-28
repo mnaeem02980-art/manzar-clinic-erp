@@ -40,7 +40,7 @@ export function seedIfEmpty(): { seeded: boolean } {
       ['MATERNITY', 'Maternity & Delivery Home', 5, 'Delivery packages, ward charges, post-op follow-ups (Future Phase)', 0, null],
     ];
     const modStmt = db.prepare(
-      'INSERT INTO modules (code, name, phase, description, is_enabled, enabled_at) VALUES (?, ?, ?, ?, ?, ?)'
+      'INSERT OR IGNORE INTO modules (code, name, phase, description, is_enabled, enabled_at) VALUES (?, ?, ?, ?, ?, ?)'
     );
     for (const m of modules) modStmt.run(...m);
 

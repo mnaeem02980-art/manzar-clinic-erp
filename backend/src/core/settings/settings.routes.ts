@@ -28,6 +28,9 @@ coreRouter.get('/settings', requireAuth, (req, res) => {
     auto_logout_minutes: Number(getSetting('auto_logout_minutes', '30', bId)),
     receipt_footer: getSetting('receipt_footer', '', bId),
     default_theme: getSetting('default_theme', 'teal', bId),
+    partner_name: getSetting('partner_name', 'Dr. Tariq (Partner)', bId),
+    owner_share_pct: Number(getSetting('owner_share_pct', '50', bId)),
+    partner_share_pct: Number(getSetting('partner_share_pct', '50', bId)),
   });
 });
 
@@ -43,6 +46,9 @@ coreRouter.put('/settings', requireAuth, requireRole('OWNER'), (req, res) => {
     'auto_logout_minutes',
     'receipt_footer',
     'default_theme',
+    'partner_name',
+    'owner_share_pct',
+    'partner_share_pct',
   ];
 
   const before: Record<string, string> = {};
@@ -82,6 +88,8 @@ coreRouter.get('/backup/json', requireAuth, requireRole('OWNER'), (req, res) => 
     'companies',
     'suppliers',
     'patients',
+    'clinic_records',
+    'clinic_expenses',
     'medicines',
     'batches',
     'purchases',

@@ -14,7 +14,15 @@ import {
   KeyRound,
   Check,
 } from 'lucide-react';
-import { apiRequest, triggerDownload, isFirebaseCloudMode, type ModuleItem } from '../lib/api';
+import {
+  apiRequest,
+  triggerDownload,
+  isFirebaseCloudMode,
+  ALL_MODULE_PERMISSIONS,
+  ROLE_DEFAULT_MODULES,
+  type ModuleItem,
+  type UserRole,
+} from '../lib/api';
 import { usePrintStudio } from '../lib/printContext';
 
 interface Props {
@@ -34,14 +42,28 @@ export const OwnerControlView: React.FC<Props> = ({
   const [settings, setSettings] = useState<any>(null);
   const [auditUserFilter, setAuditUserFilter] = useState('ALL');
   const [showNewStaff, setShowNewStaff] = useState(false);
-  const [newStaff, setNewStaff] = useState({
+  const [newStaff, setNewStaff] = useState<{
+    username: string;
+    fullName: string;
+    role: UserRole;
+    phone: string;
+    password: string;
+    maxDiscountPct: number;
+    allowedModules: string[];
+    canViewCnic: boolean;
+  }>({
     username: '',
     fullName: '',
     role: 'PHARMACIST',
     phone: '',
     password: '',
     maxDiscountPct: 5,
+    allowedModules: ROLE_DEFAULT_MODULES.PHARMACIST,
+    canViewCnic: false,
   });
+  const [accessEditUser, setAccessEditUser] = useState<any>(null);
+  const [accessMods, setAccessMods] = useState<string[]>([]);
+  const [accessCnic, setAccessCnic] = useState(false);
   const [createdLoginCard, setCreatedLoginCard] = useState<{
     fullName: string;
     username: string;
@@ -151,9 +173,44 @@ export const OwnerControlView: React.FC<Props> = ({
       };
       await apiRequest('/api/core/users', { method: 'POST', body: newStaff });
       setShowNewStaff(false);
-      setNewStaff({ username: '', fullName: '', role: 'PHARMACIST', phone: '', password: '', maxDiscountPct: 5 });
+      setNewStaff({
+        username: '',
+        fullName: '',
+        role: 'PHARMACIST',
+        phone: '',
+        password: '',
+        maxDiscountPct: 5,
+        allowedModules: ROLE_DEFAULT_MODULES.PHARMACIST,
+        canViewCnic: false,
+      });
       setCreatedLoginCard(snapshot);
-      setNotice(`Staff login "${snapshot.username}" created! Copy & send login details below.`);
+      setNotice(`Login "${snapshot.username}" (${snapshot.role}) created with custom module access!`);
+      load();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const openAccessEditor = (u: any) => {
+    setAccessEditUser(u);
+    const saved = Array.isArray(u.allowed_modules_list) && u.allowed_modules_list.length > 0
+      ? u.allowed_modules_list
+      : ROLE_DEFAULT_MODULES[u.role as UserRole] || [];
+    setAccessMods(saved);
+    setAccessCnic(Boolean(u.can_view_cnic));
+  };
+
+  const saveAccessChanges = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!accessEditUser) return;
+    setError('');
+    try {
+      await apiRequest(`/api/core/users/${accessEditUser.id}`, {
+        method: 'PATCH',
+        body: { allowedModules: accessMods, canViewCnic: accessCnic },
+      });
+      setNotice(`Module access & CNIC privacy updated for ${accessEditUser.full_name}.`);
+      setAccessEditUser(null);
       load();
     } catch (err: any) {
       setError(err.message);
@@ -336,7 +393,13 @@ export const OwnerControlView: React.FC<Props> = ({
                     {u.full_name} <span className="font-mono text-muted-c">(@{u.username})</span>
                   </div>
                   <div className="text-[11px] text-muted-c">
-                    Role: <strong>{u.role}</strong> · Max Disc: {u.max_discount_pct}% · Theme: {u.preferred_theme}
+                    Role: <strong>{u.role}</strong> · Max Disc: {u.max_discount_pct}% · CNIC:{' '}
+                    <strong className={u.can_view_cnic ? 'text-emerald-600' : 'text-amber-600'}>
+                      {u.can_view_cnic ? 'Authorized' : 'Masked'}
+                    </strong>
+                    {Array.isArray(u.allowed_modules_list) && u.allowed_modules_list.length > 0 && (
+                      <span> · {u.allowed_modules_list.length} Modules</span>
+                    )}
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -349,6 +412,14 @@ export const OwnerControlView: React.FC<Props> = ({
                   </span>
                   {u.role !== 'OWNER' && (
                     <>
+                      <button
+                        type="button"
+                        onClick={() => openAccessEditor(u)}
+                        className="surface px-2.5 py-1 rounded-lg font-semibold inline-flex items-center gap-1"
+                        title="Configure Module Access & CNIC Privacy"
+                      >
+                        <ShieldCheck className="w-3 h-3" /> Access / CNIC
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -403,6 +474,43 @@ export const OwnerControlView: React.FC<Props> = ({
               <div>
                 <label className="block text-[11px] text-muted-c">Auto-Logout (Minutes)</label>
                 <input type="number" min={5} max={240} value={settings.auto_logout_minutes} onChange={(e) => setSettings({ ...settings, auto_logout_minutes: Number(e.target.value) })} className="input-field py-1.5" />
+              </div>
+            </div>
+            <div className="pt-1 border-t border-c space-y-2">
+              <div className="text-[11px] font-bold text-primary-c">Business Partner Monthly Profit Split</div>
+              <div>
+                <label className="block text-[11px] text-muted-c">Partner Name</label>
+                <input value={settings.partner_name || ''} onChange={(e) => setSettings({ ...settings, partner_name: e.target.value })} className="input-field py-1.5" />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] text-muted-c">Owner Share %</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={settings.owner_share_pct ?? 50}
+                    onChange={(e) => {
+                      const v = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                      setSettings({ ...settings, owner_share_pct: v, partner_share_pct: 100 - v });
+                    }}
+                    className="input-field py-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-muted-c">Partner Share %</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={settings.partner_share_pct ?? 50}
+                    onChange={(e) => {
+                      const v = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                      setSettings({ ...settings, partner_share_pct: v, owner_share_pct: 100 - v });
+                    }}
+                    className="input-field py-1.5"
+                  />
+                </div>
               </div>
             </div>
             <button type="submit" className="btn-accent w-full py-2 rounded-xl font-bold">
@@ -479,27 +587,116 @@ export const OwnerControlView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* New Staff Modal */}
+      {/* New Staff / Business Partner Modal */}
       {showNewStaff && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <form onSubmit={createStaff} className="surface rounded-3xl max-w-md w-full p-6 space-y-3 text-xs">
-            <h3 className="text-base font-extrabold text-primary-c">Create Individual Staff Login</h3>
-            <input required placeholder="Username (e.g. kamran)" value={newStaff.username} onChange={(e) => setNewStaff({ ...newStaff, username: e.target.value })} className="input-field" />
-            <input required placeholder="Full Name (e.g. Kamran — Pharmacy)" value={newStaff.fullName} onChange={(e) => setNewStaff({ ...newStaff, fullName: e.target.value })} className="input-field" />
-            <select value={newStaff.role} onChange={(e) => setNewStaff({ ...newStaff, role: e.target.value })} className="input-field">
+          <form onSubmit={createStaff} className="surface rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-3 text-xs">
+            <h3 className="text-base font-extrabold text-primary-c">Create Individual Staff / Business Partner Login</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input required placeholder="Username (e.g. tariq, sana)" value={newStaff.username} onChange={(e) => setNewStaff({ ...newStaff, username: e.target.value })} className="input-field" />
+              <input required placeholder="Full Name (e.g. Dr. Tariq — Partner)" value={newStaff.fullName} onChange={(e) => setNewStaff({ ...newStaff, fullName: e.target.value })} className="input-field" />
+            </div>
+            <select
+              value={newStaff.role}
+              onChange={(e) => {
+                const r = e.target.value as UserRole;
+                setNewStaff({
+                  ...newStaff,
+                  role: r,
+                  allowedModules: ROLE_DEFAULT_MODULES[r] || [],
+                  canViewCnic: r === 'OWNER' || r === 'PARTNER' || r === 'RECEPTION_CLINIC',
+                  maxDiscountPct: r === 'OWNER' || r === 'PARTNER' ? 100 : 5,
+                });
+              }}
+              className="input-field"
+            >
+              <option value="PARTNER">Business Partner (Monitor All 7 Depts + Net Profit + Udhaar — No Delete)</option>
+              <option value="RECEPTION_CLINIC">Clinic Reception / Desk (OPD, Lab, Ultrasound, Surgery, SVD, Nebulization)</option>
               <option value="PHARMACIST">Pharmacist (POS + Stock — No Profit/Delete)</option>
               <option value="PURCHASE_STAFF">Purchase Staff (Purchases + Stock)</option>
               <option value="OWNER">Owner / Admin (Full Control)</option>
             </select>
-            <input placeholder="Phone" value={newStaff.phone} onChange={(e) => setNewStaff({ ...newStaff, phone: e.target.value })} className="input-field" />
-            <input required type="password" minLength={6} placeholder="Password (min 6 chars)" value={newStaff.password} onChange={(e) => setNewStaff({ ...newStaff, password: e.target.value })} className="input-field" />
-            <div>
-              <label className="block text-[11px] text-muted-c mb-1">Max Allowed Discount %</label>
-              <input type="number" min={0} max={100} value={newStaff.maxDiscountPct} onChange={(e) => setNewStaff({ ...newStaff, maxDiscountPct: Number(e.target.value) })} className="input-field" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input placeholder="Phone" value={newStaff.phone} onChange={(e) => setNewStaff({ ...newStaff, phone: e.target.value })} className="input-field" />
+              <input required type="password" minLength={6} placeholder="Password (min 6 chars)" value={newStaff.password} onChange={(e) => setNewStaff({ ...newStaff, password: e.target.value })} className="input-field" />
+            </div>
+            <div className="grid grid-cols-2 gap-2 items-center">
+              <div>
+                <label className="block text-[11px] text-muted-c mb-1">Max Allowed Discount %</label>
+                <input type="number" min={0} max={100} value={newStaff.maxDiscountPct} onChange={(e) => setNewStaff({ ...newStaff, maxDiscountPct: Number(e.target.value) })} className="input-field" />
+              </div>
+              <label className="flex items-center gap-2 surface-2 rounded-xl p-2.5 cursor-pointer mt-4">
+                <input
+                  type="checkbox"
+                  checked={newStaff.canViewCnic}
+                  onChange={(e) => setNewStaff({ ...newStaff, canViewCnic: e.target.checked })}
+                />
+                <span className="font-semibold text-primary-c">Allow Full Patient CNIC View</span>
+              </label>
+            </div>
+            <div className="surface-2 rounded-xl p-3 space-y-2">
+              <div className="font-bold text-primary-c">Granular Module Access (Limited Access per User):</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {ALL_MODULE_PERMISSIONS.map((m) => (
+                  <label key={m.code} className="flex items-center gap-1.5 text-[11px] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={newStaff.allowedModules.includes(m.code)}
+                      onChange={(e) => {
+                        const next = e.target.checked
+                          ? [...newStaff.allowedModules, m.code]
+                          : newStaff.allowedModules.filter((c) => c !== m.code);
+                        setNewStaff({ ...newStaff, allowedModules: next });
+                      }}
+                    />
+                    <span>{m.label}</span>
+                  </label>
+                ))}
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setShowNewStaff(false)} className="surface-2 px-4 py-2 rounded-xl font-bold">Cancel</button>
               <button type="submit" className="btn-accent px-4 py-2 rounded-xl font-bold">Create Account</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Edit Existing User Granular Access & CNIC Privacy Modal */}
+      {accessEditUser && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <form onSubmit={saveAccessChanges} className="surface rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-3 text-xs">
+            <h3 className="text-base font-extrabold text-primary-c">
+              Configure Module Access &amp; CNIC Privacy — {accessEditUser.full_name}
+            </h3>
+            <label className="flex items-center gap-2 surface-2 rounded-xl p-3 cursor-pointer">
+              <input type="checkbox" checked={accessCnic} onChange={(e) => setAccessCnic(e.target.checked)} />
+              <span className="font-bold text-primary-c">
+                Authorized to View Full Patient CNIC (Unchecked = CNIC Masked as *****-*******-X)
+              </span>
+            </label>
+            <div className="surface-2 rounded-xl p-3 space-y-2">
+              <div className="font-bold text-primary-c">Allowed ERP Sections:</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {ALL_MODULE_PERMISSIONS.map((m) => (
+                  <label key={m.code} className="flex items-center gap-1.5 text-[11px] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={accessMods.includes(m.code)}
+                      onChange={(e) => {
+                        setAccessMods(
+                          e.target.checked ? [...accessMods, m.code] : accessMods.filter((c) => c !== m.code)
+                        );
+                      }}
+                    />
+                    <span>{m.label}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setAccessEditUser(null)} className="surface-2 px-4 py-2 rounded-xl font-bold">Cancel</button>
+              <button type="submit" className="btn-accent px-4 py-2 rounded-xl font-bold">Save Access Rules</button>
             </div>
           </form>
         </div>

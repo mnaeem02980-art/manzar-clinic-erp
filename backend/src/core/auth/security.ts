@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import { getDb } from '../db/database.js';
 
-export type UserRole = 'OWNER' | 'PHARMACIST' | 'PURCHASE_STAFF';
+export type UserRole = 'OWNER' | 'PARTNER' | 'PHARMACIST' | 'PURCHASE_STAFF' | 'RECEPTION_CLINIC';
 
 export interface AuthUser {
   id: number;
@@ -12,6 +12,27 @@ export interface AuthUser {
   role: UserRole;
   preferredTheme: string;
   maxDiscountPct: number;
+  allowedModules?: string[];
+  canViewCnic?: boolean;
+}
+
+export function parseAllowedModules(raw?: string | null): string[] {
+  if (!raw || !raw.trim()) return [];
+  try {
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.map(String) : [];
+  } catch {
+    return raw.split(',').map((s) => s.trim()).filter(Boolean);
+  }
+}
+
+export function maskCnicForUser(cnic: string | null | undefined, user?: AuthUser): string {
+  const clean = String(cnic || '').trim();
+  if (!clean) return '';
+  if (user && (user.role === 'OWNER' || user.role === 'PARTNER' || user.canViewCnic)) {
+    return clean;
+  }
+  return `*****-*******-${clean.slice(-1)}`;
 }
 
 declare global {
@@ -122,7 +143,8 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   const db = getDb();
   const user = db
     .prepare(
-      `SELECT id, branch_id, username, full_name, role, preferred_theme, max_discount_pct, is_active
+      `SELECT id, branch_id, username, full_name, role, preferred_theme, max_discount_pct,
+              allowed_modules, can_view_cnic, is_active
        FROM users WHERE id = ?`
     )
     .get(decoded.sub) as
@@ -134,6 +156,8 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
         role: UserRole;
         preferred_theme: string;
         max_discount_pct: number;
+        allowed_modules?: string;
+        can_view_cnic?: number;
         is_active: number;
       }
     | undefined;
@@ -151,6 +175,8 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
     role: user.role,
     preferredTheme: user.preferred_theme,
     maxDiscountPct: user.max_discount_pct,
+    allowedModules: parseAllowedModules(user.allowed_modules),
+    canViewCnic: user.role === 'OWNER' || user.role === 'PARTNER' || Boolean(user.can_view_cnic),
   };
   next();
 }

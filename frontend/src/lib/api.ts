@@ -1,6 +1,61 @@
 import { firebaseApiRequest, firebaseTriggerDownload } from './firebaseEngine';
 
-export type UserRole = 'OWNER' | 'PHARMACIST' | 'PURCHASE_STAFF';
+export type UserRole = 'OWNER' | 'PARTNER' | 'PHARMACIST' | 'PURCHASE_STAFF' | 'RECEPTION_CLINIC';
+
+export type ClinicDepartment =
+  | 'OPD'
+  | 'LAB'
+  | 'ULTRASOUND'
+  | 'OPERATION'
+  | 'SVD'
+  | 'NEBULIZATION';
+
+export type ExpenseDepartment =
+  | 'PHARMACY'
+  | ClinicDepartment
+  | 'GENERAL_CLINIC';
+
+export const ALL_MODULE_PERMISSIONS: Array<{ code: string; label: string; group: string }> = [
+  { code: 'DASHBOARD', label: 'Main Owner Dashboard', group: 'Overview' },
+  { code: 'PATIENTS', label: 'Patient History Timeline', group: 'Overview' },
+  { code: 'OPD', label: 'OPD Management', group: 'Clinic & Maternity' },
+  { code: 'LAB', label: 'Laboratory Management', group: 'Clinic & Maternity' },
+  { code: 'ULTRASOUND', label: 'Ultrasound Management', group: 'Clinic & Maternity' },
+  { code: 'OPERATION', label: 'Operation / Surgery', group: 'Clinic & Maternity' },
+  { code: 'SVD', label: 'Normal Delivery (SVD)', group: 'Clinic & Maternity' },
+  { code: 'NEBULIZATION', label: 'Nebulization', group: 'Clinic & Maternity' },
+  { code: 'POS', label: 'Pharmacy POS Sale', group: 'Pharmacy' },
+  { code: 'TODAY_SOLD', label: "Today's Sold Medicines", group: 'Pharmacy' },
+  { code: 'STOCK', label: 'Available Medicine Stock', group: 'Pharmacy' },
+  { code: 'PURCHASES', label: 'Purchases & Suppliers', group: 'Pharmacy' },
+  { code: 'UDHAAR', label: 'Credit / Udhaar Khata', group: 'Finance' },
+  { code: 'EXPENSES', label: 'Expenses & Partner Profit', group: 'Finance' },
+  { code: 'REPORTS', label: 'Pharmacy Reports & Cash', group: 'Finance' },
+];
+
+export const ROLE_DEFAULT_MODULES: Record<UserRole, string[]> = {
+  OWNER: ALL_MODULE_PERMISSIONS.map((m) => m.code).concat(['OWNER']),
+  PARTNER: [
+    'DASHBOARD',
+    'PATIENTS',
+    'OPD',
+    'LAB',
+    'ULTRASOUND',
+    'OPERATION',
+    'SVD',
+    'NEBULIZATION',
+    'POS',
+    'TODAY_SOLD',
+    'STOCK',
+    'PURCHASES',
+    'UDHAAR',
+    'EXPENSES',
+    'REPORTS',
+  ],
+  RECEPTION_CLINIC: ['DASHBOARD', 'PATIENTS', 'OPD', 'LAB', 'ULTRASOUND', 'OPERATION', 'SVD', 'NEBULIZATION', 'UDHAAR'],
+  PHARMACIST: ['DASHBOARD', 'PATIENTS', 'POS', 'TODAY_SOLD', 'STOCK', 'REPORTS'],
+  PURCHASE_STAFF: ['DASHBOARD', 'STOCK', 'PURCHASES', 'POS', 'TODAY_SOLD', 'REPORTS'],
+};
 
 export interface AuthUser {
   id: number;
@@ -10,6 +65,32 @@ export interface AuthUser {
   role: UserRole;
   preferredTheme: string;
   maxDiscountPct: number;
+  allowedModules?: string[];
+  canViewCnic?: boolean;
+}
+
+export function hasModuleAccess(user: AuthUser | null, moduleCode: string): boolean {
+  if (!user) return false;
+  if (user.role === 'OWNER') return true;
+  if (moduleCode === 'OWNER') return false;
+  if (Array.isArray(user.allowedModules) && user.allowedModules.length > 0) {
+    return user.allowedModules.includes(moduleCode);
+  }
+  return (ROLE_DEFAULT_MODULES[user.role] || []).includes(moduleCode);
+}
+
+export function canUserViewCnic(user: AuthUser | null): boolean {
+  if (!user) return false;
+  if (user.role === 'OWNER' || user.role === 'PARTNER') return true;
+  return Boolean(user.canViewCnic);
+}
+
+export function maskCnicDisplay(cnic: string | undefined | null, allowFull: boolean): string {
+  const clean = String(cnic || '').trim();
+  if (!clean) return '—';
+  if (allowFull) return clean;
+  if (clean.length <= 4) return '****';
+  return `*****-*******-${clean.slice(-1)}`;
 }
 
 export interface ClinicInfo {
@@ -21,6 +102,9 @@ export interface ClinicInfo {
   nearExpiryDays: number;
   autoLogoutMinutes: number;
   receiptFooter: string;
+  partnerName?: string;
+  ownerSharePct?: number;
+  partnerSharePct?: number;
 }
 
 export interface ModuleItem {

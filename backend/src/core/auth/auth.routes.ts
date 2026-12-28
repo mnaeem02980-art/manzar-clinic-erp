@@ -6,6 +6,7 @@ import {
   signToken,
   requireAuth,
   getClientIp,
+  parseAllowedModules,
   type UserRole,
 } from './security.js';
 import { logAudit } from '../audit/audit.service.js';
@@ -31,7 +32,8 @@ authRouter.post('/login', (req, res) => {
   const user = db
     .prepare(
       `SELECT id, branch_id, username, full_name, role, phone, password_hash,
-              preferred_theme, max_discount_pct, is_active, failed_attempts, locked_until
+              preferred_theme, max_discount_pct, allowed_modules, can_view_cnic,
+              is_active, failed_attempts, locked_until
        FROM users WHERE username = ? COLLATE NOCASE`
     )
     .get(String(username).trim()) as
@@ -45,6 +47,8 @@ authRouter.post('/login', (req, res) => {
         password_hash: string;
         preferred_theme: string;
         max_discount_pct: number;
+        allowed_modules?: string;
+        can_view_cnic?: number;
         is_active: number;
         failed_attempts: number;
         locked_until: string | null;
@@ -131,6 +135,8 @@ authRouter.post('/login', (req, res) => {
     role: user.role,
     preferredTheme: user.preferred_theme,
     maxDiscountPct: user.max_discount_pct,
+    allowedModules: parseAllowedModules(user.allowed_modules),
+    canViewCnic: user.role === 'OWNER' || user.role === 'PARTNER' || Boolean(user.can_view_cnic),
   };
 
   logAudit({
@@ -153,6 +159,9 @@ authRouter.post('/login', (req, res) => {
     nearExpiryDays: Number(getSetting('near_expiry_days', '90', user.branch_id)),
     autoLogoutMinutes: Number(getSetting('auto_logout_minutes', '30', user.branch_id)),
     receiptFooter: getSetting('receipt_footer', '', user.branch_id),
+    partnerName: getSetting('partner_name', 'Dr. Tariq (Partner)', user.branch_id),
+    ownerSharePct: Number(getSetting('owner_share_pct', '50', user.branch_id)),
+    partnerSharePct: Number(getSetting('partner_share_pct', '50', user.branch_id)),
   };
 
   res.json({ token, user: authUser, modules, clinic });
@@ -171,6 +180,9 @@ authRouter.get('/me', requireAuth, (req, res) => {
     nearExpiryDays: Number(getSetting('near_expiry_days', '90', u.branchId)),
     autoLogoutMinutes: Number(getSetting('auto_logout_minutes', '30', u.branchId)),
     receiptFooter: getSetting('receipt_footer', '', u.branchId),
+    partnerName: getSetting('partner_name', 'Dr. Tariq (Partner)', u.branchId),
+    ownerSharePct: Number(getSetting('owner_share_pct', '50', u.branchId)),
+    partnerSharePct: Number(getSetting('partner_share_pct', '50', u.branchId)),
   };
   res.json({ user: u, modules, clinic });
 });

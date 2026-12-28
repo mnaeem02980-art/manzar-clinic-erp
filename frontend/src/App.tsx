@@ -11,12 +11,22 @@ import {
   Menu,
   X,
   Activity,
+  History,
+  Stethoscope,
+  FlaskConical,
+  ScanLine,
+  Scissors,
+  Baby,
+  Wind,
+  Wallet,
+  Handshake,
 } from 'lucide-react';
 import {
   apiRequest,
   getToken,
   setToken,
   isFirebaseCloudMode,
+  hasModuleAccess,
   type AuthUser,
   type ClinicInfo,
   type ModuleItem,
@@ -31,7 +41,7 @@ import { PosView } from './components/PosView';
 import { TodaySoldView } from './components/TodaySoldView';
 import { StockView } from './components/StockView';
 
-// Code-split secondary & modal bundles so initial app boot is ~60% lighter and faster!
+// Code-split Phase 2 Clinic modules & secondary bundles so initial boot stays blazing fast!
 const PurchasesView = lazy(() => import('./components/PurchasesView').then((m) => ({ default: m.PurchasesView })));
 const ReportsView = lazy(() => import('./components/ReportsView').then((m) => ({ default: m.ReportsView })));
 const OwnerControlView = lazy(() =>
@@ -39,6 +49,16 @@ const OwnerControlView = lazy(() =>
 );
 const PrintStudioModal = lazy(() =>
   import('./components/PrintStudioModal').then((m) => ({ default: m.PrintStudioModal }))
+);
+const PatientHistoryView = lazy(() =>
+  import('./components/PatientHistoryView').then((m) => ({ default: m.PatientHistoryView }))
+);
+const ClinicDepartmentView = lazy(() =>
+  import('./components/ClinicDepartmentView').then((m) => ({ default: m.ClinicDepartmentView }))
+);
+const UdhaarView = lazy(() => import('./components/UdhaarView').then((m) => ({ default: m.UdhaarView })));
+const ExpensesProfitView = lazy(() =>
+  import('./components/ExpensesProfitView').then((m) => ({ default: m.ExpensesProfitView }))
 );
 
 export function App() {
@@ -49,6 +69,7 @@ export function App() {
   const [booting, setBooting] = useState(true);
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [stockFilter, setStockFilter] = useState<string>('ALL');
+  const [selectedPatientId, setSelectedPatientId] = useState<number | null>(null);
   const [autoOpenAddMed, setAutoOpenAddMed] = useState(false);
   const [autoOpenNewStaff, setAutoOpenNewStaff] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -104,7 +125,7 @@ export function App() {
       .finally(() => setBooting(false));
   }, []);
 
-  // Inactivity Auto-Logout (Throttled to max once per 15s — eliminates 120Hz mousemove overhead!)
+  // Inactivity Auto-Logout (Throttled to max once per 15s)
   useEffect(() => {
     if (!user) return;
     const mins = clinic?.autoLogoutMinutes || 30;
@@ -136,9 +157,7 @@ export function App() {
     if (themeSaveTimer.current) window.clearTimeout(themeSaveTimer.current);
     if (user) {
       themeSaveTimer.current = window.setTimeout(() => {
-        apiRequest('/api/auth/theme', { method: 'PATCH', body: { theme: newTheme } }).catch(() => {
-          // local preference still applied
-        });
+        apiRequest('/api/auth/theme', { method: 'PATCH', body: { theme: newTheme } }).catch(() => {});
       }, 600);
     }
   };
@@ -162,6 +181,12 @@ export function App() {
       setAutoOpenNewStaff(true);
     }
     setActiveTab(tab);
+    setMobileMenuOpen(false);
+  };
+
+  const handleOpenPatientHistory = (patientId: number) => {
+    setSelectedPatientId(patientId);
+    setActiveTab('patients');
     setMobileMenuOpen(false);
   };
 
@@ -191,19 +216,30 @@ export function App() {
     );
   }
 
-  const navItems = [
-    { id: 'dashboard', label: 'Owner Dashboard', icon: LayoutDashboard, section: 'OVERVIEW' },
-    { id: 'pos', label: 'Pharmacy POS Sale', icon: ShoppingCart, section: 'PHARMACY MODULE' },
-    { id: 'today-sold', label: "Today's Sold Medicines", icon: Receipt, section: 'PHARMACY MODULE' },
-    { id: 'stock', label: 'Available Medicine Stock', icon: Package, section: 'PHARMACY MODULE' },
-    { id: 'purchases', label: 'Purchases & Suppliers', icon: Truck, section: 'PHARMACY MODULE' },
-    { id: 'reports', label: 'Reports & Cash Closing', icon: BarChart3, section: 'CONTROL & REPORTS' },
-    ...(user.role === 'OWNER'
-      ? [{ id: 'owner', label: 'Staff Logins & Owner Audit', icon: ShieldCheck, section: 'CONTROL & REPORTS' }]
-      : []),
+  const allNavItems = [
+    { id: 'dashboard', mod: 'DASHBOARD', label: 'Owner Dashboard', icon: LayoutDashboard, section: 'OVERVIEW' },
+    { id: 'patients', mod: 'PATIENTS', label: 'Patient History (A–Z)', icon: History, section: 'OVERVIEW' },
+
+    { id: 'opd', mod: 'OPD', label: 'OPD Management', icon: Stethoscope, section: 'CLINIC & MATERNITY' },
+    { id: 'lab', mod: 'LAB', label: 'Laboratory Tests', icon: FlaskConical, section: 'CLINIC & MATERNITY' },
+    { id: 'ultrasound', mod: 'ULTRASOUND', label: 'Ultrasound Scans', icon: ScanLine, section: 'CLINIC & MATERNITY' },
+    { id: 'operation', mod: 'OPERATION', label: 'Operation / Surgery', icon: Scissors, section: 'CLINIC & MATERNITY' },
+    { id: 'svd', mod: 'SVD', label: 'Normal Delivery (SVD)', icon: Baby, section: 'CLINIC & MATERNITY' },
+    { id: 'nebulization', mod: 'NEBULIZATION', label: 'Nebulization', icon: Wind, section: 'CLINIC & MATERNITY' },
+
+    { id: 'pos', mod: 'POS', label: 'Pharmacy POS Sale', icon: ShoppingCart, section: 'PHARMACY MODULE' },
+    { id: 'today-sold', mod: 'TODAY_SOLD', label: "Today's Sold Medicines", icon: Receipt, section: 'PHARMACY MODULE' },
+    { id: 'stock', mod: 'STOCK', label: 'Available Medicine Stock', icon: Package, section: 'PHARMACY MODULE' },
+    { id: 'purchases', mod: 'PURCHASES', label: 'Purchases & Suppliers', icon: Truck, section: 'PHARMACY MODULE' },
+
+    { id: 'udhaar', mod: 'UDHAAR', label: 'Credit / Udhaar Khata', icon: Wallet, section: 'FINANCE & CONTROL' },
+    { id: 'expenses', mod: 'EXPENSES', label: 'Expenses & Partner Profit', icon: Handshake, section: 'FINANCE & CONTROL' },
+    { id: 'reports', mod: 'REPORTS', label: 'Reports & Cash Closing', icon: BarChart3, section: 'FINANCE & CONTROL' },
+    { id: 'owner', mod: 'OWNER', label: 'Staff Logins & Owner Audit', icon: ShieldCheck, section: 'FINANCE & CONTROL' },
   ];
 
-  const sections = ['OVERVIEW', 'PHARMACY MODULE', 'CONTROL & REPORTS'];
+  const navItems = allNavItems.filter((item) => hasModuleAccess(user, item.mod));
+  const sections = ['OVERVIEW', 'CLINIC & MATERNITY', 'PHARMACY MODULE', 'FINANCE & CONTROL'];
 
   const SidebarContent = (
     <div className="flex flex-col h-full p-3">
@@ -290,7 +326,7 @@ export function App() {
       onClinicUpdated={(next) => setClinic((prev) => (prev ? { ...prev, ...next } : prev))}
     >
       <div className="h-dvh w-full flex overflow-hidden">
-        {/* Desktop Sidebar — Fixed Viewport Height (Never Scrolls With Content) */}
+        {/* Desktop Sidebar — Fixed Viewport Height */}
         <aside className="hidden lg:flex lg:flex-col w-56 xl:w-60 shrink-0 sidebar-bg h-full overflow-hidden">
           {SidebarContent}
         </aside>
@@ -315,7 +351,6 @@ export function App() {
 
         {/* Main Content Area — Locked Header + Independent Scrollable Workspace */}
         <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-          {/* Top Bar (Fixed at Top — Never Scrolls Out of View) */}
           <header
             className="surface shrink-0 z-30 px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-3"
             style={{ borderBottomWidth: '2px', borderBottomColor: 'var(--accent)' }}
@@ -334,7 +369,7 @@ export function App() {
                   {clinic?.name || 'Manzar General Clinic & Maternity Home'}
                 </h1>
                 <div className="text-[10px] sm:text-[11px] text-muted-c truncate">
-                  {clinic?.address || 'Ahmedpur Sial'} · Phase 1 Pharmacy ERP
+                  {clinic?.address || 'Ahmedpur Sial'} · Complete Clinic, Maternity &amp; Pharmacy ERP
                 </div>
               </div>
             </div>
@@ -354,7 +389,12 @@ export function App() {
               }`}
             >
               {activeTab === 'dashboard' && (
-                <DashboardView user={user} modules={modules} onNavigate={handleNavigate} />
+                <DashboardView
+                  user={user}
+                  modules={modules}
+                  onNavigate={handleNavigate}
+                  onOpenPatientHistory={handleOpenPatientHistory}
+                />
               )}
               {activeTab === 'pos' && <PosView user={user} onNavigate={handleNavigate} />}
               {activeTab === 'today-sold' && <TodaySoldView user={user} />}
@@ -373,6 +413,33 @@ export function App() {
                   </div>
                 }
               >
+                {activeTab === 'patients' && (
+                  <PatientHistoryView user={user} initialPatientId={selectedPatientId} />
+                )}
+                {activeTab === 'opd' && (
+                  <ClinicDepartmentView user={user} department="OPD" onOpenPatientHistory={handleOpenPatientHistory} />
+                )}
+                {activeTab === 'lab' && (
+                  <ClinicDepartmentView user={user} department="LAB" onOpenPatientHistory={handleOpenPatientHistory} />
+                )}
+                {activeTab === 'ultrasound' && (
+                  <ClinicDepartmentView user={user} department="ULTRASOUND" onOpenPatientHistory={handleOpenPatientHistory} />
+                )}
+                {activeTab === 'operation' && (
+                  <ClinicDepartmentView user={user} department="OPERATION" onOpenPatientHistory={handleOpenPatientHistory} />
+                )}
+                {activeTab === 'svd' && (
+                  <ClinicDepartmentView user={user} department="SVD" onOpenPatientHistory={handleOpenPatientHistory} />
+                )}
+                {activeTab === 'nebulization' && (
+                  <ClinicDepartmentView user={user} department="NEBULIZATION" onOpenPatientHistory={handleOpenPatientHistory} />
+                )}
+                {activeTab === 'udhaar' && (
+                  <UdhaarView user={user} onOpenPatientHistory={handleOpenPatientHistory} />
+                )}
+                {activeTab === 'expenses' && (
+                  <ExpensesProfitView user={user} />
+                )}
                 {activeTab === 'purchases' && <PurchasesView user={user} />}
                 {activeTab === 'reports' && <ReportsView user={user} />}
                 {activeTab === 'owner' && user.role === 'OWNER' && (

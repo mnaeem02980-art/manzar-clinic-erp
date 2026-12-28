@@ -10,7 +10,9 @@ interface Props {
 }
 
 const DEMO_USERS = [
-  { label: 'Dr. Manzar (Owner)', user: 'owner', pass: 'Owner@123', badge: 'Full Access + Profit + Audit' },
+  { label: 'Dr. Manzar (Owner)', user: 'owner', pass: 'Owner@123', badge: 'Full Control + Profit + Audit' },
+  { label: 'Dr. Tariq (Partner)', user: 'partner', pass: 'Partner@123', badge: 'All 7 Depts + Partner Profit' },
+  { label: 'Sana (Clinic Desk)', user: 'reception', pass: 'Reception@123', badge: 'OPD, Lab, USG, Surgery, SVD' },
   { label: 'Bilal (Pharmacist)', user: 'bilal', pass: 'Bilal@123', badge: 'POS + Stock (No Cost/Delete)' },
   { label: 'Ahmed (Purchase)', user: 'ahmed', pass: 'Ahmed@123', badge: 'Purchases + Suppliers + Stock' },
 ];
@@ -61,28 +63,28 @@ export const LoginView: React.FC<Props> = ({ theme, onThemeChange, onLoginSucces
           <div>
             <div className="inline-flex items-center gap-2 bg-white/15 backdrop-blur px-3 py-1 rounded-full text-xs font-semibold mb-4">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Phase 1: Core + Pharmacy ERP</span>
+              <span>Complete Clinic, Maternity &amp; Pharmacy ERP</span>
             </div>
             <h1 className="text-2xl font-extrabold leading-tight">
               Manzar General Clinic &amp; Maternity Home
             </h1>
             <p className="text-sm text-white/85 mt-2">
-              Modular Medical ERP · Ahmedpur Sial
+              OPD · Lab · Ultrasound · Surgery · SVD · Nebulization · Pharmacy
             </p>
           </div>
 
           <div className="space-y-2.5 text-xs text-white/90">
             <div className="flex items-start gap-2">
               <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>Individual staff logins (scrypt + RBAC + 5-attempt lockout)</span>
+              <span>Owner, Business Partner &amp; Staff Individual Logins + CNIC Privacy</span>
             </div>
             <div className="flex items-start gap-2">
               <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>True Server FEFO · A–Z Stock · Separate Today&apos;s Sold Medicines</span>
+              <span>Unified Patient History Timeline across ALL 7 Clinic Departments</span>
             </div>
             <div className="flex items-start gap-2">
               <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>Tamper-proof Audit Log · Thermal 80mm &amp; A4 PDF · Excel Export</span>
+              <span>Udhaar Khata · Dept Expenses · Partner Net Profit Split · Cloud Backup</span>
             </div>
           </div>
         </div>

@@ -309,6 +309,159 @@ try {
     assert.ok(backup.data.tables.medicines.length > 0);
   });
 
+  // 13. Phase 2: Business Partner & Clinic Reception Logins + CNIC Privacy Masking
+  await test('TC-CL-001', 'Partner & Reception logins + CNIC privacy masked for Pharmacist, full for Owner/Partner', async () => {
+    const partnerRes = await api('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'partner', password: 'Partner@123' },
+    });
+    assert.equal(partnerRes.status, 200);
+    assert.equal(partnerRes.data.user.role, 'PARTNER');
+    const partnerToken = partnerRes.data.token;
+
+    const recRes = await api('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'reception', password: 'Reception@123' },
+    });
+    assert.equal(recRes.status, 200);
+    assert.equal(recRes.data.user.role, 'RECEPTION_CLINIC');
+
+    // Owner & Partner see full CNIC; Pharmacist sees strictly masked CNIC
+    const ownerPats = await api('/api/core/patients?q=Amina', { token: ownerToken });
+    assert.equal(ownerPats.status, 200);
+    assert.ok(String(ownerPats.data.patients[0].cnic).startsWith('33201-'), 'Owner must see full CNIC');
+
+    const partnerPats = await api('/api/core/patients?q=Amina', { token: partnerToken });
+    assert.ok(String(partnerPats.data.patients[0].cnic).startsWith('33201-'), 'Partner must see full CNIC');
+
+    const pharmPats = await api('/api/core/patients?q=Amina', { token: bilalToken });
+    assert.ok(String(pharmPats.data.patients[0].cnic).includes('*****'), 'Pharmacist must see masked CNIC');
+  });
+
+  // 14. Phase 2: All 6 Clinic & Maternity Modules + Unified Patient History Timeline
+  await test('TC-CL-002/003', 'OPD Rx, Lab multi-test, Ultrasound, Surgery, SVD, Nebulization linked to Unified Patient Timeline', async () => {
+    const createOpd = await api('/api/clinic/records', {
+      method: 'POST',
+      token: ownerToken,
+      body: {
+        department: 'OPD',
+        patientName: 'Zafar Iqbal Test',
+        patientPhone: '0300-7711990',
+        patientCnic: '33201-5554443-1',
+        patientAge: 35,
+        patientGender: 'Male',
+        title: 'Fever & Headache',
+        charges: 600,
+        paidAmount: 400,
+        details: {
+          complaint: 'High fever 2 days',
+          diagnosis: 'Viral Fever',
+          prescriptions: [{ medicine: 'Panadol 500mg', dose: '1+1+1', duration: '5 Days', notes: 'After food' }],
+        },
+      },
+    });
+    assert.equal(createOpd.status, 201);
+    assert.equal(createOpd.data.due_amount, 200);
+    const pid = createOpd.data.patient_id;
+
+    // Add Lab multi-test linked to same patient
+    const createLab = await api('/api/clinic/records', {
+      method: 'POST',
+      token: ownerToken,
+      body: {
+        department: 'LAB',
+        patientId: pid,
+        patientName: 'Zafar Iqbal Test',
+        patientPhone: '0300-7711990',
+        title: 'CBC, Blood Sugar',
+        charges: 800,
+        paidAmount: 500,
+        details: {
+          tests: [
+            { name: 'CBC', charge: 600, result: 'Normal', normalRange: 'Normal', status: 'Normal' },
+            { name: 'BSR', charge: 200, result: '110 mg/dL', normalRange: '70-140', status: 'Normal' },
+          ],
+        },
+      },
+    });
+    assert.equal(createLab.status, 201);
+    assert.equal(createLab.data.due_amount, 300);
+
+    // Check Unified Timeline shows BOTH OPD + LAB + combined Udhaar Rs. 500
+    const hist = await api(`/api/core/patients/${pid}/history`, { token: ownerToken });
+    assert.equal(hist.status, 200);
+    assert.equal(hist.data.summary.totalVisits, 2);
+    assert.equal(hist.data.summary.balanceDue, 500);
+    assert.ok(hist.data.timeline.some((t: any) => t.department === 'OPD'));
+    assert.ok(hist.data.timeline.some((t: any) => t.department === 'LAB'));
+
+    // Collect Rs. 350 Udhaar FIFO -> remaining Rs. 150 + recovery payment recorded
+    const col = await api(`/api/core/patients/${pid}/collect-due`, {
+      method: 'POST',
+      token: ownerToken,
+      body: { amount: 350, method: 'CASH', referenceNote: 'Partial Udhaar recovery' },
+    });
+    assert.equal(col.status, 200);
+    assert.equal(col.data.newBalance, 150);
+
+    // Verify Udhaar Khata reflects Rs. 150 balance + recovery history
+    const udh = await api('/api/clinic/udhaar?q=Zafar', { token: ownerToken });
+    assert.equal(udh.status, 200);
+    assert.equal(udh.data.debtors[0].balance_due, 150);
+    assert.ok(udh.data.debtors[0].recoveryHistory.length >= 1);
+  });
+
+  // 15. Phase 2: Department Expenses, Combined Financial Report, Partner Split & Soft-Delete/Recover
+  await test('TC-CL-004/005', 'Department Expenses, Combined Net Profit, Partner Split & Owner Soft-Delete/Recover', async () => {
+    const exp = await api('/api/clinic/expenses', {
+      method: 'POST',
+      token: ownerToken,
+      body: {
+        department: 'LAB',
+        category: 'Lab Reagents / Kits',
+        description: 'Test Reagent Purchase',
+        amount: 1000,
+        paidTo: 'Vendor',
+      },
+    });
+    assert.equal(exp.status, 201);
+
+    const fin = await api('/api/clinic/financial-report?period=monthly', { token: ownerToken });
+    assert.equal(fin.status, 200);
+    assert.equal(fin.data.departments.length, 8);
+    assert.ok(fin.data.partnerSplit.ownerSharePct + fin.data.partnerSplit.partnerSharePct === 100);
+
+    // Pharmacist blocked from Combined Financial Report
+    const pharmFin = await api('/api/clinic/financial-report?period=monthly', { token: bilalToken });
+    assert.equal(pharmFin.status, 403);
+
+    // Dashboard returns all 7 department cards + combined daily & monthly totals
+    const dash = await api('/api/clinic/dashboard', { token: ownerToken });
+    assert.equal(dash.status, 200);
+    assert.equal(dash.data.departmentCards.length, 7);
+
+    // Soft-delete & Recover clinic record (Owner only)
+    const svd = await api('/api/clinic/records', {
+      method: 'POST',
+      token: ownerToken,
+      body: {
+        department: 'SVD',
+        patientName: 'Test SVD Mother',
+        patientPhone: '0300-1112233',
+        title: 'Normal Delivery (SVD)',
+        charges: 18000,
+        paidAmount: 18000,
+      },
+    });
+    assert.equal(svd.status, 201);
+    const delPharm = await api(`/api/clinic/records/${svd.data.id}`, { method: 'DELETE', token: bilalToken });
+    assert.equal(delPharm.status, 403);
+    const delOwner = await api(`/api/clinic/records/${svd.data.id}`, { method: 'DELETE', token: ownerToken });
+    assert.equal(delOwner.status, 200);
+    const recOwner = await api(`/api/clinic/records/${svd.data.id}/recover`, { method: 'POST', token: ownerToken });
+    assert.equal(recOwner.status, 200);
+  });
+
   console.log(`\nALL ${results.length} API TEST GROUPS PASSED!\n`);
 } finally {
   server.close();

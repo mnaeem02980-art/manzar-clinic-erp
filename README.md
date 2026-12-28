@@ -1,6 +1,6 @@
-# Manzar General Clinic & Maternity Home — Medical ERP (Phase 1: Core + Pharmacy)
+# Manzar General Clinic & Maternity Home — Complete Medical & Pharmacy ERP (Phase 1 + Phase 2)
 
-Production-ready modular Medical & Pharmacy ERP built for **Manzar General Clinic & Maternity Home (Ahmedpur Sial, Dist. Jhang)**, pre-attached to **Firebase Hosting + Cloud Firestore** for live real-time cloud & offline-persistent operation, plus a dual **Express 5 + SQLite WAL** backend for local/on-premise clinic deployment.
+Production-ready modular **Clinic, Maternity Home & Pharmacy ERP** built for **Manzar General Clinic & Maternity Home (Ahmedpur Sial, Dist. Jhang)**, pre-attached to **Firebase Hosting + Cloud Firestore** for live real-time cloud, PWA mobile-app & offline-persistent operation, plus a dual **Express 5 + SQLite WAL** backend for local/on-premise clinic deployment.
 
 ## Live Production Deployment (Firebase + Cloud Firestore)
 - **Primary Live URL**: https://manzar-clinic-erp-pk.web.app
@@ -11,7 +11,19 @@ Production-ready modular Medical & Pharmacy ERP built for **Manzar General Clini
 
 ---
 
-## Core Modules & Capabilities
+## Complete Clinic & Maternity Modules (Phase 2 Active!)
+- **Unified Patient History / Complete Patient Record (`PATIENTS`)**: Instant search by Mobile Number, Name, or CNIC — chronological **Visit Timeline** linking **OPD, Laboratory, Ultrasound, Operation/Surgery, Normal Delivery (SVD), Nebulization & Pharmacy** in one profile, plus **Returning Patient Auto-Lookup** on every new visit form!
+- **OPD Management (`OPD`)**: Outpatient Parchi, vitals, chief complaint, diagnosis, structured Rx (`Medicine Name`, `Dose`, `Duration`), follow-up date & printable prescription.
+- **Laboratory Management (`LAB`)**: Multi-test selection with per-test charges, individual test results & normal ranges, Daily/Weekly/Monthly Lab reports & monthly revenue.
+- **Ultrasound Management (`ULTRASOUND`)**: Scan types, findings, clinical impression, per-scan fees, received/due & daily/monthly reports.
+- **Operation / Surgery Management (`OPERATION`)**: CNIC, operation type, surgeon/anesthesia notes, agreed charges, paid, remaining Udhaar & surgical history.
+- **Normal Delivery / SVD Management (`SVD`)**: Dedicated Spontaneous Vaginal Delivery module with mother CNIC, husband name, baby gender/weight/APGAR, daily/weekly/monthly count & revenue.
+- **Nebulization Management (`NEBULIZATION`)**: Solution used, session count, per-session fee & daily/monthly reports.
+- **Dedicated Credit / Udhaar Khata (`UDHAAR`)**: Centralized multi-department receivable ledger showing grand total outstanding, per-person breakdown, manual Udhaar entry, FIFO installment recovery with complete later-payment history & individual statements.
+- **Department Expenses & Business Partner Net Profit (`EXPENSES`)**: Record expenses per department, view **Combined Multi-Department Financial Report** (Daily/Weekly/Monthly/Custom), true Net Profit, and configurable **Owner vs Business Partner Profit Split**.
+- **Granular RBAC, Business Partner Login & CNIC Privacy**: Individual logins for Owner, Business Partner (`PARTNER`), Clinic Reception (`RECEPTION_CLINIC`), Pharmacist, and Purchase Staff — per-user module access checkboxes, CNIC masking for unauthorized staff, tamper-proof `Before -> After` Audit Trail, and PWA Mobile App installability.
+
+## Core Pharmacy Module (Phase 1 Active!)
 - **1-Click Complete Color Display Mode (10 Light & Dark Eye-Comfort Themes)**: Instant theme switching (`Medical Teal`, `Sage Green`, `Warm Paper`, `Hospital Sky`, `Soft Sand`, `Clinical Navy`, `Royal Indigo`, `Night Obsidian`, `Slate Dark`, `Forest Dark`) persisted per staff user.
 - **Available Medicine Stock (A–Z Master Control)**:
   - 1-click `By Name (A–Z)` | `By Entry Date` | `By Expiry` sorting & `Entered By (Staff)` accountability filter.
@@ -33,9 +45,11 @@ Production-ready modular Medical & Pharmacy ERP built for **Manzar General Clini
 ## Seeded Test Accounts
 | Role | Username | Password | Permissions |
 |---|---|---|---|
-| **Owner / Admin** | `owner` | `Owner@123` | Full ERP, Net Profit, Staff Logins, Approvals, Recover Bin, Audit Trail, Backups |
-| **Pharmacist** | `bilal` | `Bilal@123` | POS Billing, Today's Sold, Stock Check/Add (Buy Cost, Profit, Delete & Audit hidden), max 5% discount |
-| **Purchase Staff** | `ahmed` | `Ahmed@123` | Purchases, Suppliers Ledger, Stock & Buy Cost, Excel Opening Import (Delete & Audit hidden) |
+| **Owner / Admin** | `owner` | `Owner@123` | Full ERP, All 7 Depts, Net Profit, Partner Split, Staff/Partner Logins, Approvals, Recover Bin, Audit Trail, Backups, Full CNIC |
+| **Business Partner** | `partner` | `Partner@123` | Monitor All 7 Depts, Combined Financial Report, Net Profit & Partner Share, Udhaar, Patient History, Full CNIC (No Delete / No Owner Settings) |
+| **Clinic Reception** | `reception` | `Reception@123` | OPD, Lab, Ultrasound, Surgery, SVD, Nebulization, Patient History, Udhaar, Full CNIC (No Profit / No Delete / No Audit) |
+| **Pharmacist** | `bilal` | `Bilal@123` | POS Billing, Today's Sold, Stock Check/Add, Patient Lookup (Buy Cost, Profit, Delete, Audit hidden; CNIC masked), max 5% discount |
+| **Purchase Staff** | `ahmed` | `Ahmed@123` | Purchases, Suppliers Ledger, Stock & Buy Cost, Excel Opening Import (Delete & Audit hidden; CNIC masked) |
 
 ---
 
