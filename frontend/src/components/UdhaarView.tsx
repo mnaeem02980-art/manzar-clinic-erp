@@ -7,6 +7,9 @@ import {
   FileSpreadsheet,
   History,
   CheckCircle2,
+  Eye,
+  Edit3,
+  Trash2,
   ChevronDown,
   ChevronUp,
   X,
@@ -34,6 +37,8 @@ export const UdhaarView: React.FC<Props> = ({ user, onOpenPatientHistory }) => {
   const [onlyDue, setOnlyDue] = useState(true);
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
+  const [editPerson, setEditPerson] = useState<any>(null);
+  const [editPersonForm, setEditPersonForm] = useState({ fullName: '', phone: '', cnic: '', notes: '' });
   const [collectTarget, setCollectTarget] = useState<any>(null);
   const [collectAmt, setCollectAmt] = useState('');
   const [collectDate, setCollectDate] = useState(todayYmd());
@@ -90,6 +95,35 @@ export const UdhaarView: React.FC<Props> = ({ user, onOpenPatientHistory }) => {
       setCollectTarget(null);
       setCollectAmt('');
       setCollectNote('');
+      await load();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const handleSaveEditPerson = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editPerson) return;
+    setError('');
+    try {
+      await apiRequest(`/api/core/patients/${editPerson.id}`, {
+        method: 'PATCH',
+        body: editPersonForm,
+      });
+      setNotice(`Updated account details for ${editPersonForm.fullName}.`);
+      setEditPerson(null);
+      await load();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const handleDeleteCreditEntry = async (entry: any) => {
+    if (!window.confirm(`Safe-delete credit entry "${entry.title}" (${fmtRs(entry.due_amount)})?`)) return;
+    setError('');
+    try {
+      await apiRequest(`/api/clinic/records/${entry.id}`, { method: 'DELETE' });
+      setNotice(`Credit entry ${entry.record_no} soft-deleted & balance adjusted.`);
       await load();
     } catch (err: any) {
       setError(err.message);
@@ -385,6 +419,35 @@ export const UdhaarView: React.FC<Props> = ({ user, onOpenPatientHistory }) => {
 
                     <button
                       type="button"
+                      onClick={() => setExpandedId(isExp ? null : d.id)}
+                      className="px-2.5 py-2 rounded-xl bg-sky-500/15 text-sky-700 hover:bg-sky-500/25 text-xs font-bold flex items-center gap-1"
+                      title="View Complete Credit & Recovery Breakdown"
+                      aria-label={`View Udhaar ${d.full_name}`}
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      {isExp ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditPerson(d);
+                        setEditPersonForm({
+                          fullName: d.full_name || '',
+                          phone: d.phone || '',
+                          cnic: d.cnic || '',
+                          notes: d.notes || '',
+                        });
+                      }}
+                      className="px-2.5 py-2 rounded-xl border border-c text-xs font-semibold hover:bg-black/5"
+                      title="Edit Person Info (Name / Phone / CNIC)"
+                      aria-label={`Edit ${d.full_name}`}
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => printPersonStatement(d)}
                       className="px-2.5 py-2 rounded-xl border border-c text-xs font-semibold hover:bg-black/5"
                       title="Print Individual Udhaar Statement"
@@ -399,14 +462,6 @@ export const UdhaarView: React.FC<Props> = ({ user, onOpenPatientHistory }) => {
                     >
                       <History className="w-3.5 h-3.5" />
                       History
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setExpandedId(isExp ? null : d.id)}
-                      className="px-2.5 py-2 rounded-xl surface-muted text-xs font-bold flex items-center gap-1"
-                    >
-                      Details {isExp ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                     </button>
                   </div>
                 </div>
@@ -431,9 +486,21 @@ export const UdhaarView: React.FC<Props> = ({ user, onOpenPatientHistory }) => {
                                 </div>
                                 <div className="font-bold text-primary-c mt-0.5">{e.title}</div>
                               </div>
-                              <div className="text-right shrink-0">
-                                <div className="text-[11px] text-secondary-c">Bill {fmtRs(e.net_charges)} · Paid {fmtRs(e.paid_amount)}</div>
-                                <div className="font-extrabold text-red-600">Due {fmtRs(e.due_amount)}</div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <div className="text-right">
+                                  <div className="text-[11px] text-secondary-c">Bill {fmtRs(e.net_charges)} · Paid {fmtRs(e.paid_amount)}</div>
+                                  <div className="font-extrabold text-red-600">Due {fmtRs(e.due_amount)}</div>
+                                </div>
+                                {user.role === 'OWNER' && e.department !== 'PHARMACY' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteCreditEntry(e)}
+                                    className="p-1.5 rounded-lg border border-red-300 text-red-600 hover:bg-red-500/10"
+                                    title="Safe Delete Entry (Owner)"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </div>
                             </div>
                           ))}
@@ -470,6 +537,42 @@ export const UdhaarView: React.FC<Props> = ({ user, onOpenPatientHistory }) => {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Edit Udhaar Account Holder Modal */}
+      {editPerson && (
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-center justify-center p-3">
+          <form onSubmit={handleSaveEditPerson} className="surface rounded-2xl w-full max-w-md p-5 space-y-3 shadow-2xl text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-primary-c">Edit Account — {editPerson.full_name}</h3>
+              <button type="button" onClick={() => setEditPerson(null)}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-2">
+              <div>
+                <label className="font-semibold text-secondary-c">Full Name *</label>
+                <input required value={editPersonForm.fullName} onChange={(e) => setEditPersonForm({ ...editPersonForm, fullName: e.target.value })} className="input-c w-full px-3 py-2 rounded-xl mt-1" />
+              </div>
+              <div>
+                <label className="font-semibold text-secondary-c">Mobile Number</label>
+                <input value={editPersonForm.phone} onChange={(e) => setEditPersonForm({ ...editPersonForm, phone: e.target.value })} className="input-c w-full px-3 py-2 rounded-xl mt-1" />
+              </div>
+              <div>
+                <label className="font-semibold text-secondary-c">CNIC</label>
+                <input value={editPersonForm.cnic} onChange={(e) => setEditPersonForm({ ...editPersonForm, cnic: e.target.value })} className="input-c w-full px-3 py-2 rounded-xl mt-1 font-mono" />
+              </div>
+              <div>
+                <label className="font-semibold text-secondary-c">Notes</label>
+                <input value={editPersonForm.notes} onChange={(e) => setEditPersonForm({ ...editPersonForm, notes: e.target.value })} className="input-c w-full px-3 py-2 rounded-xl mt-1" />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditPerson(null)} className="px-4 py-2 rounded-xl border border-c font-semibold">Cancel</button>
+              <button type="submit" className="btn-accent px-5 py-2 rounded-xl font-bold">Save Changes</button>
+            </div>
+          </form>
         </div>
       )}
 

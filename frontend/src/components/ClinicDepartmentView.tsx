@@ -3,6 +3,7 @@ import {
   Plus,
   Search,
   Printer,
+  Eye,
   Edit3,
   Trash2,
   RotateCcw,
@@ -121,6 +122,7 @@ export const ClinicDepartmentView: React.FC<Props> = ({ user, department, onOpen
   const [showDeleted, setShowDeleted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
+  const [viewingRecord, setViewingRecord] = useState<any>(null);
   const [editingRecord, setEditingRecord] = useState<any>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
@@ -817,6 +819,15 @@ export const ClinicDepartmentView: React.FC<Props> = ({ user, department, onOpen
                 <div className="flex flex-wrap gap-1.5 pt-1 border-t border-c">
                   <button
                     type="button"
+                    onClick={() => setViewingRecord(rec)}
+                    className="px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-700 text-[11px] font-bold flex items-center gap-1"
+                    title="View Full Record"
+                    aria-label={`View ${rec.record_no}`}
+                  >
+                    <Eye className="w-3 h-3" /> View
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => onOpenPatientHistory(rec.patient_id)}
                     className="px-2.5 py-1 rounded-lg accent-soft text-[11px] font-bold flex items-center gap-1"
                   >
@@ -911,6 +922,15 @@ export const ClinicDepartmentView: React.FC<Props> = ({ user, department, onOpen
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
+                            onClick={() => setViewingRecord(rec)}
+                            className="p-1.5 rounded-lg bg-sky-500/15 text-sky-700 hover:bg-sky-500/25"
+                            title="View Full Record Details"
+                            aria-label={`View ${rec.record_no}`}
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => onOpenPatientHistory(rec.patient_id)}
                             className="px-2 py-1 rounded-lg accent-soft text-[11px] font-bold"
                             title="Open Complete Patient History Timeline"
@@ -963,6 +983,179 @@ export const ClinicDepartmentView: React.FC<Props> = ({ user, department, onOpen
             </div>
           </div>
         </>
+      )}
+
+      {/* Full Record View (Eye) Modal */}
+      {viewingRecord && (
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
+          <div className="surface rounded-2xl w-full max-w-2xl max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden text-xs">
+            <div className="px-5 py-3.5 border-b border-c flex items-center justify-between gap-2 shrink-0">
+              <div>
+                <div className="text-[11px] font-bold accent-text uppercase">
+                  {meta.label} · {viewingRecord.record_no} · {viewingRecord.visit_date}
+                </div>
+                <h3 className="text-base font-extrabold text-primary-c">{viewingRecord.patient_name}</h3>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {!viewingRecord.is_deleted && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = viewingRecord;
+                      setViewingRecord(null);
+                      openEditRecord(target);
+                    }}
+                    className="px-3 py-1.5 rounded-xl border border-c font-bold inline-flex items-center gap-1 hover:bg-black/5"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" /> Edit
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => printSingleRecord(viewingRecord)}
+                  className="btn-accent px-3 py-1.5 rounded-xl font-bold inline-flex items-center gap-1"
+                >
+                  <Printer className="w-3.5 h-3.5" /> Print
+                </button>
+                <button type="button" onClick={() => setViewingRecord(null)} className="p-1.5 rounded-lg border border-c">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="surface-muted rounded-xl p-2.5">
+                  <div className="text-muted-c">Mobile / CNIC</div>
+                  <div className="font-bold font-mono">{viewingRecord.patient_phone || '—'}</div>
+                  {viewingRecord.patient_cnic && <div className="text-[10px] font-mono text-secondary-c">{viewingRecord.patient_cnic}</div>}
+                </div>
+                <div className="surface-muted rounded-xl p-2.5">
+                  <div className="text-muted-c">Agreed Charges</div>
+                  <div className="font-extrabold text-primary-c">{fmtRs(viewingRecord.net_charges)}</div>
+                </div>
+                <div className="surface-muted rounded-xl p-2.5">
+                  <div className="text-muted-c">Paid</div>
+                  <div className="font-extrabold text-emerald-600">{fmtRs(viewingRecord.paid_amount)}</div>
+                </div>
+                <div className="surface-muted rounded-xl p-2.5">
+                  <div className="text-muted-c">Remaining Due</div>
+                  <div className={`font-extrabold ${viewingRecord.due_amount > 0 ? 'text-red-600' : 'text-emerald-600'}`}>
+                    {fmtRs(viewingRecord.due_amount)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="surface-muted rounded-xl p-3 space-y-1">
+                <div className="font-bold text-primary-c">{viewingRecord.title}</div>
+                <div className="text-secondary-c">Doctor: <strong>{viewingRecord.doctor_name || 'Dr. Manzar'}</strong> · Entered By: <strong>{viewingRecord.entered_by_name}</strong></div>
+              </div>
+
+              {department === 'OPD' && (
+                <div className="space-y-2">
+                  {viewingRecord.details?.vitals && (
+                    <div className="surface-muted rounded-xl p-3 flex flex-wrap gap-4">
+                      <span>BP: <strong>{viewingRecord.details.vitals.bp || '—'}</strong></span>
+                      <span>Temp: <strong>{viewingRecord.details.vitals.temp || '—'}</strong></span>
+                      <span>Pulse: <strong>{viewingRecord.details.vitals.pulse || '—'}</strong></span>
+                      <span>Weight: <strong>{viewingRecord.details.vitals.weight || '—'}</strong></span>
+                    </div>
+                  )}
+                  <div className="surface-muted rounded-xl p-3 space-y-1">
+                    <div><strong>Complaint:</strong> {viewingRecord.details?.complaint || '—'}</div>
+                    <div><strong>Diagnosis:</strong> {viewingRecord.details?.diagnosis || '—'}</div>
+                    <div><strong>Advice:</strong> {viewingRecord.details?.advice || '—'}</div>
+                  </div>
+                  {(viewingRecord.details?.prescriptions || []).length > 0 && (
+                    <div className="border border-c rounded-xl overflow-hidden">
+                      <table className="w-full text-xs">
+                        <thead className="surface-muted text-left">
+                          <tr>
+                            <th className="px-3 py-2">Medicine</th>
+                            <th className="px-3 py-2">Dose</th>
+                            <th className="px-3 py-2">Duration</th>
+                            <th className="px-3 py-2">Notes</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-c">
+                          {viewingRecord.details.prescriptions.map((rx: any, i: number) => (
+                            <tr key={i}>
+                              <td className="px-3 py-2 font-bold">{rx.medicine}</td>
+                              <td className="px-3 py-2">{rx.dose}</td>
+                              <td className="px-3 py-2">{rx.duration}</td>
+                              <td className="px-3 py-2 text-secondary-c">{rx.notes || '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {department === 'LAB' && (viewingRecord.details?.tests || []).length > 0 && (
+                <div className="border border-c rounded-xl overflow-hidden">
+                  <table className="w-full text-xs">
+                    <thead className="surface-muted text-left">
+                      <tr>
+                        <th className="px-3 py-2">Test Name</th>
+                        <th className="px-3 py-2">Result</th>
+                        <th className="px-3 py-2">Normal Range</th>
+                        <th className="px-3 py-2 text-right">Charge</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-c">
+                      {viewingRecord.details.tests.map((t: any, i: number) => (
+                        <tr key={i}>
+                          <td className="px-3 py-2 font-bold">{t.name}</td>
+                          <td className={`px-3 py-2 font-bold ${t.status === 'Abnormal' ? 'text-red-600' : 'text-emerald-700'}`}>{t.result || 'Pending'}</td>
+                          <td className="px-3 py-2 text-secondary-c">{t.normalRange || '—'}</td>
+                          <td className="px-3 py-2 text-right">{fmtRs(t.charge)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {department !== 'OPD' && department !== 'LAB' && (
+                <div className="surface-muted rounded-xl p-3 space-y-1.5">
+                  {Object.entries(viewingRecord.details || {}).map(([k, v]) =>
+                    v ? (
+                      <div key={k}>
+                        <strong className="capitalize">{k.replace(/([A-Z])/g, ' $1')}:</strong>{' '}
+                        {typeof v === 'object' ? JSON.stringify(v) : String(v)}
+                      </div>
+                    ) : null
+                  )}
+                </div>
+              )}
+
+              {viewingRecord.notes && (
+                <div className="surface-muted rounded-xl p-3">
+                  <strong>Notes:</strong> {viewingRecord.notes}
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3 border-t border-c flex items-center justify-between shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const pid = viewingRecord.patient_id;
+                  setViewingRecord(null);
+                  onOpenPatientHistory(pid);
+                }}
+                className="text-xs font-bold accent-text hover:underline inline-flex items-center gap-1"
+              >
+                <History className="w-3.5 h-3.5" /> Open Full Patient Timeline →
+              </button>
+              <button type="button" onClick={() => setViewingRecord(null)} className="px-4 py-1.5 rounded-xl border border-c font-bold">
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Create / Edit Department Record Modal */}

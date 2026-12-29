@@ -2090,6 +2090,61 @@ export async function firebaseApiRequest(
     return { id, name };
   }
 
+  const supIdMatch = pathname.match(/^\/api\/pharmacy\/suppliers\/(\d+)$/);
+  if (supIdMatch && method === 'PATCH') {
+    assertRole(user, ['OWNER', 'PURCHASE_STAFF']);
+    const id = Number(supIdMatch[1]);
+    const sups = await getAllDocs(db, 'suppliers');
+    const existing = sups.find((s) => Number(s.id) === id);
+    if (!existing) throw new Error('Supplier not found.');
+    const updates = {
+      name: body.name !== undefined ? String(body.name).trim() : existing.name,
+      contact_person: body.contactPerson !== undefined ? String(body.contactPerson).trim() : existing.contact_person || '',
+      phone: body.phone !== undefined ? String(body.phone).trim() : existing.phone || '',
+      address: body.address !== undefined ? String(body.address).trim() : existing.address || '',
+    };
+    if (!updates.name) throw new Error('Supplier name cannot be empty.');
+    const wb = writeBatch(db);
+    wb.update(doc(db, 'suppliers', String(id)), updates);
+    const aud = buildAuditRecord({
+      user,
+      module: 'PHARMACY',
+      action: 'SUPPLIER_UPDATE',
+      entityType: 'SUPPLIER',
+      entityId: id,
+      summary: `Updated supplier "${updates.name}"`,
+      before: { name: existing.name, phone: existing.phone },
+      after: updates,
+    });
+    wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
+    await commitFast(wb);
+    return { ok: true };
+  }
+
+  if (supIdMatch && method === 'DELETE') {
+    assertRole(user, ['OWNER']);
+    const id = Number(supIdMatch[1]);
+    const sups = await getAllDocs(db, 'suppliers');
+    const existing = sups.find((s) => Number(s.id) === id);
+    if (!existing) throw new Error('Supplier not found.');
+    if (Number(existing.balance_payable || 0) > 0) {
+      throw new Error(`Cannot remove supplier "${existing.name}" while payable balance Rs. ${existing.balance_payable} is pending.`);
+    }
+    const wb = writeBatch(db);
+    wb.update(doc(db, 'suppliers', String(id)), { is_active: 0 });
+    const aud = buildAuditRecord({
+      user,
+      module: 'PHARMACY',
+      action: 'SUPPLIER_SOFT_DELETE',
+      entityType: 'SUPPLIER',
+      entityId: id,
+      summary: `Archived supplier "${existing.name}"`,
+    });
+    wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
+    await commitFast(wb);
+    return { ok: true };
+  }
+
   const supLedgerMatch = pathname.match(/^\/api\/pharmacy\/suppliers\/(\d+)\/ledger$/);
   if (supLedgerMatch && method === 'GET') {
     const id = Number(supLedgerMatch[1]);

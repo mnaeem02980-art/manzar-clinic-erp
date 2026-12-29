@@ -426,6 +426,40 @@ try {
     });
     assert.equal(exp.status, 201);
 
+    // Edit Expense (Owner allowed, Pharmacist blocked)
+    const expEditBlock = await api(`/api/clinic/expenses/${exp.data.id}`, {
+      method: 'PATCH',
+      token: bilalToken,
+      body: { amount: 1200 },
+    });
+    assert.equal(expEditBlock.status, 403);
+    const expEditOk = await api(`/api/clinic/expenses/${exp.data.id}`, {
+      method: 'PATCH',
+      token: ownerToken,
+      body: { description: 'Updated Reagent Purchase', amount: 1200 },
+    });
+    assert.equal(expEditOk.status, 200);
+    assert.equal(expEditOk.data.amount, 1200);
+
+    // Supplier Edit & Safe-Delete (zero-payable)
+    const tmpSup = await api('/api/pharmacy/suppliers', {
+      method: 'POST',
+      token: ownerToken,
+      body: { name: 'Temp Test Distributor', contactPerson: 'Imran', phone: '0300-0001122' },
+    });
+    assert.equal(tmpSup.status, 201);
+    const editSup = await api(`/api/pharmacy/suppliers/${tmpSup.data.id}`, {
+      method: 'PATCH',
+      token: ownerToken,
+      body: { name: 'Temp Test Distributor Updated', phone: '0300-9998877' },
+    });
+    assert.equal(editSup.status, 200);
+    const delSup = await api(`/api/pharmacy/suppliers/${tmpSup.data.id}`, {
+      method: 'DELETE',
+      token: ownerToken,
+    });
+    assert.equal(delSup.status, 200);
+
     const fin = await api('/api/clinic/financial-report?period=monthly', { token: ownerToken });
     assert.equal(fin.status, 200);
     assert.equal(fin.data.departments.length, 8);
@@ -460,6 +494,12 @@ try {
     assert.equal(delOwner.status, 200);
     const recOwner = await api(`/api/clinic/records/${svd.data.id}/recover`, { method: 'POST', token: ownerToken });
     assert.equal(recOwner.status, 200);
+
+    // Patient Safe-Delete: zero-due patient can be archived by Owner; non-Owner blocked
+    const delPatPharm = await api(`/api/core/patients/${svd.data.patient_id}`, { method: 'DELETE', token: bilalToken });
+    assert.equal(delPatPharm.status, 403);
+    const delPatOwner = await api(`/api/core/patients/${svd.data.patient_id}`, { method: 'DELETE', token: ownerToken });
+    assert.equal(delPatOwner.status, 200);
   });
 
   console.log(`\nALL ${results.length} API TEST GROUPS PASSED!\n`);

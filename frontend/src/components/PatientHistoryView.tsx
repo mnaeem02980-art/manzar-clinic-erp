@@ -13,6 +13,7 @@ import {
   Wallet,
   Printer,
   Edit3,
+  Trash2,
   Eye,
   X,
   AlertCircle,
@@ -150,6 +151,21 @@ export const PatientHistoryView: React.FC<Props> = ({
       }
     } catch (err: any) {
       setError(err.message);
+    }
+  };
+
+  const handleArchivePatient = async () => {
+    if (!history?.patient) return;
+    if (!window.confirm(`Safe-archive patient profile "${history.patient.full_name}"? Past audit records stay preserved.`)) return;
+    setError('');
+    try {
+      await apiRequest(`/api/core/patients/${history.patient.id}`, { method: 'DELETE' });
+      setNotice(`Archived patient profile "${history.patient.full_name}".`);
+      setSelectedId(null);
+      setHistory(null);
+      await loadPatients(search);
+    } catch (e: any) {
+      setError(e.message);
     }
   };
 
@@ -506,6 +522,17 @@ export const PatientHistoryView: React.FC<Props> = ({
                         Edit Info
                       </button>
                     )}
+                    {!compactModal && user.role === 'OWNER' && (
+                      <button
+                        type="button"
+                        onClick={handleArchivePatient}
+                        className="px-3 py-1.5 rounded-xl border border-red-300 text-red-600 text-xs font-semibold hover:bg-red-500/10 flex items-center gap-1"
+                        title="Safe Archive Patient Profile (Owner)"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Delete
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={printFullPatientHistory}
@@ -829,6 +856,7 @@ export const PatientHistoryView: React.FC<Props> = ({
                   type="button"
                   onClick={() => setOpenVisit(null)}
                   className="p-1.5 rounded-lg border border-c hover:bg-black/5"
+                  aria-label="Close visit details"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -975,6 +1003,15 @@ export const PatientHistoryView: React.FC<Props> = ({
                 <span>Doctor / Desk: {openVisit.doctorName}</span>
                 <span>Recorded By: {openVisit.staffName} · {openVisit.createdAt?.slice(0, 19).replace('T', ' ')}</span>
               </div>
+            </div>
+            <div className="px-5 py-3 border-t border-c flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setOpenVisit(null)}
+                className="surface-2 px-4 py-1.5 rounded-xl text-xs font-bold text-primary-c"
+              >
+                Close
+              </button>
             </div>
           </div>
         </div>

@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   ShoppingCart,
@@ -42,26 +42,50 @@ import { DashboardView } from './components/DashboardView';
 import { PosView } from './components/PosView';
 import { TodaySoldView } from './components/TodaySoldView';
 import { StockView } from './components/StockView';
+import { PurchasesView } from './components/PurchasesView';
+import { ReportsView } from './components/ReportsView';
+import { OwnerControlView } from './components/OwnerControlView';
+import { PrintStudioModal } from './components/PrintStudioModal';
+import { PatientHistoryView } from './components/PatientHistoryView';
+import { ClinicDepartmentView } from './components/ClinicDepartmentView';
+import { UdhaarView } from './components/UdhaarView';
+import { ExpensesProfitView } from './components/ExpensesProfitView';
 
-// Code-split Phase 2 Clinic modules & secondary bundles so initial boot stays blazing fast!
-const PurchasesView = lazy(() => import('./components/PurchasesView').then((m) => ({ default: m.PurchasesView })));
-const ReportsView = lazy(() => import('./components/ReportsView').then((m) => ({ default: m.ReportsView })));
-const OwnerControlView = lazy(() =>
-  import('./components/OwnerControlView').then((m) => ({ default: m.OwnerControlView }))
-);
-const PrintStudioModal = lazy(() =>
-  import('./components/PrintStudioModal').then((m) => ({ default: m.PrintStudioModal }))
-);
-const PatientHistoryView = lazy(() =>
-  import('./components/PatientHistoryView').then((m) => ({ default: m.PatientHistoryView }))
-);
-const ClinicDepartmentView = lazy(() =>
-  import('./components/ClinicDepartmentView').then((m) => ({ default: m.ClinicDepartmentView }))
-);
-const UdhaarView = lazy(() => import('./components/UdhaarView').then((m) => ({ default: m.UdhaarView })));
-const ExpensesProfitView = lazy(() =>
-  import('./components/ExpensesProfitView').then((m) => ({ default: m.ExpensesProfitView }))
-);
+class ModuleErrorBoundary extends React.Component<
+  { activeKey: string; children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { activeKey: string; children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Module failed to load.' };
+  }
+  componentDidUpdate(prevProps: { activeKey: string }) {
+    if (prevProps.activeKey !== this.props.activeKey && this.state.hasError) {
+      this.setState({ hasError: false, message: '' });
+    }
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="surface rounded-2xl p-6 text-center space-y-3">
+          <div className="text-sm font-extrabold text-red-600">Module load karne mein masla aaya</div>
+          <div className="text-xs text-secondary-c">{this.state.message}</div>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="btn-accent px-4 py-2 rounded-xl text-xs font-bold"
+          >
+            Refresh App
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export function App() {
   const [theme, setTheme] = useState<string>(() => getSavedTheme());
@@ -279,8 +303,8 @@ export function App() {
   const sections = ['OVERVIEW', 'CLINIC & MATERNITY', 'PHARMACY MODULE', 'FINANCE & CONTROL'];
 
   const SidebarContent = (
-    <div className="flex flex-col h-full p-3">
-      <div className="flex items-center gap-2.5 pb-3 border-b border-white/10">
+    <div className="flex flex-col h-full min-h-0 p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+      <div className="flex items-center gap-2.5 pb-2.5 border-b border-white/10 shrink-0">
         <img
           src="/owner-profile.jpg"
           alt="Dr. Manzar — Owner"
@@ -292,7 +316,7 @@ export function App() {
         </div>
       </div>
 
-      <div className="mt-2.5 px-2 py-1.5 rounded-xl bg-white/5 text-[11px] flex items-center gap-2">
+      <div className="mt-2 px-2 py-1.5 rounded-xl bg-white/5 text-[11px] flex items-center gap-2 shrink-0">
         <span
           className={`w-2 h-2 rounded-full ${
             !isOnline ? 'bg-amber-400' : pendingSync > 0 ? 'bg-sky-400 animate-ping' : 'bg-emerald-400 animate-pulse'
@@ -309,7 +333,11 @@ export function App() {
         </span>
       </div>
 
-      <nav className="mt-3 flex-1 space-y-2.5 overflow-y-auto overscroll-contain pr-0.5" aria-label="Main Navigation">
+      <nav
+        className="mt-2.5 flex-1 min-h-0 space-y-2.5 overflow-y-auto overscroll-contain pr-1 pb-4"
+        style={{ WebkitOverflowScrolling: 'touch' }}
+        aria-label="Main Navigation"
+      >
         {sections.map((sec) => {
           const items = navItems.filter((n) => n.section === sec);
           if (items.length === 0) return null;
@@ -338,7 +366,7 @@ export function App() {
       </nav>
 
       {/* Logged-in Staff Profile + Logout */}
-      <div className="pt-2.5 mt-2 border-t border-white/10 space-y-1.5">
+      <div className="pt-2 mt-1.5 border-t border-white/10 space-y-1 shrink-0">
         <div className="px-2 flex items-center gap-2.5">
           {user.role === 'OWNER' ? (
             <img
@@ -396,18 +424,21 @@ export function App() {
 
         {/* Mobile / Tablet Drawer Sidebar */}
         {mobileMenuOpen && (
-          <div className="fixed inset-0 z-50 lg:hidden flex">
-            <div className="w-64 max-w-[82vw] sidebar-bg h-full shadow-2xl relative overflow-hidden">
+          <div className="fixed inset-0 z-50 lg:hidden flex h-dvh">
+            <aside
+              data-testid="mobile-nav-drawer"
+              className="w-72 max-w-[84vw] sidebar-bg h-full flex flex-col shadow-2xl relative overflow-hidden"
+            >
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                className="absolute top-3 right-3 text-white/80 p-1 z-10"
+                className="absolute top-3 right-3 text-white/80 hover:text-white p-1.5 rounded-lg bg-white/10 z-20"
                 aria-label="Close Menu"
               >
                 <X className="w-5 h-5" />
               </button>
               {SidebarContent}
-            </div>
+            </aside>
             <div className="flex-1 bg-black/50" onClick={() => setMobileMenuOpen(false)} />
           </div>
         )}
@@ -458,31 +489,25 @@ export function App() {
                 activeTab === 'pos' ? 'lg:h-full' : ''
               }`}
             >
-              {activeTab === 'dashboard' && (
-                <DashboardView
-                  user={user}
-                  modules={modules}
-                  onNavigate={handleNavigate}
-                  onOpenPatientHistory={handleOpenPatientHistory}
-                />
-              )}
-              {activeTab === 'pos' && <PosView user={user} onNavigate={handleNavigate} />}
-              {activeTab === 'today-sold' && <TodaySoldView user={user} />}
-              {activeTab === 'stock' && (
-                <StockView
-                  user={user}
-                  initialFilter={stockFilter}
-                  autoOpenAdd={autoOpenAddMed}
-                  onAutoOpenConsumed={() => setAutoOpenAddMed(false)}
-                />
-              )}
-              <Suspense
-                fallback={
-                  <div className="surface rounded-2xl p-6 text-center text-xs text-muted-c">
-                    Loading module...
-                  </div>
-                }
-              >
+              <ModuleErrorBoundary activeKey={activeTab}>
+                {activeTab === 'dashboard' && (
+                  <DashboardView
+                    user={user}
+                    modules={modules}
+                    onNavigate={handleNavigate}
+                    onOpenPatientHistory={handleOpenPatientHistory}
+                  />
+                )}
+                {activeTab === 'pos' && <PosView user={user} onNavigate={handleNavigate} />}
+                {activeTab === 'today-sold' && <TodaySoldView user={user} />}
+                {activeTab === 'stock' && (
+                  <StockView
+                    user={user}
+                    initialFilter={stockFilter}
+                    autoOpenAdd={autoOpenAddMed}
+                    onAutoOpenConsumed={() => setAutoOpenAddMed(false)}
+                  />
+                )}
                 {activeTab === 'patients' && (
                   <PatientHistoryView user={user} initialPatientId={selectedPatientId} />
                 )}
@@ -519,20 +544,18 @@ export function App() {
                     onAutoOpenConsumed={() => setAutoOpenNewStaff(false)}
                   />
                 )}
-              </Suspense>
+              </ModuleErrorBoundary>
             </div>
           </main>
         </div>
       </div>
 
-      <Suspense fallback={null}>
-        <PrintStudioModal
-          clinic={clinic}
-          userRole={user.role}
-          staffName={user.fullName}
-          onClinicSaved={(next) => setClinic((prev) => (prev ? { ...prev, ...next } : prev))}
-        />
-      </Suspense>
+      <PrintStudioModal
+        clinic={clinic}
+        userRole={user.role}
+        staffName={user.fullName}
+        onClinicSaved={(next) => setClinic((prev) => (prev ? { ...prev, ...next } : prev))}
+      />
 
       {/* Self Change Password Modal (Works for Owner, Business Partner & Every Staff!) */}
       {showChangePass && (

@@ -11,6 +11,7 @@ import {
   History,
   ClipboardCheck,
   GitMerge,
+  Eye,
   Edit3,
   AlertCircle,
   SlidersHorizontal,
@@ -106,7 +107,8 @@ export const StockView: React.FC<Props> = ({
   const [showAudit, setShowAudit] = useState(false);
   const [auditCounts, setAuditCounts] = useState<Record<number, string>>({});
 
-  // Edit & Soft-Delete / Recover Medicine states
+  // View, Edit & Soft-Delete / Recover Medicine states
+  const [viewMed, setViewMed] = useState<any>(null);
   const [editMed, setEditMed] = useState<any>(null);
   const [deleteConfirmMed, setDeleteConfirmMed] = useState<any>(null);
   const { openPrintStudio } = usePrintStudio();
@@ -942,6 +944,14 @@ export const StockView: React.FC<Props> = ({
                     <>
                       <button
                         type="button"
+                        onClick={() => setViewMed(m)}
+                        className="px-2.5 py-1.5 rounded-xl bg-sky-500/15 text-sky-700 font-bold inline-flex items-center gap-1"
+                        title="View Full Medicine Details"
+                      >
+                        <Eye className="w-3 h-3" /> View
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setExpanded((p) => ({ ...p, [m.id]: !p[m.id] }))}
                         className="surface-2 px-2.5 py-1.5 rounded-xl font-semibold text-primary-c"
                       >
@@ -1174,6 +1184,15 @@ export const StockView: React.FC<Props> = ({
                               </button>
                             ) : (
                               <>
+                                <button
+                                  type="button"
+                                  onClick={() => setViewMed(m)}
+                                  className="p-1 rounded-lg bg-sky-500/15 text-sky-700 hover:bg-sky-500/25 inline-flex items-center"
+                                  title="View Complete Medicine & Batch Details"
+                                  aria-label={`View ${m.name}`}
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => openEditMedicine(m)}
@@ -1887,6 +1906,105 @@ export const StockView: React.FC<Props> = ({
             <div className="flex justify-end gap-2 pt-2 border-t border-c">
               <button type="button" onClick={() => setShowAudit(false)} className="surface-2 px-4 py-2 rounded-xl font-bold">Cancel</button>
               <button type="button" onClick={handleStockAuditSubmit} className="btn-accent px-4 py-2 rounded-xl font-bold">Save Stock Audit</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Medicine Full Profile View (Eye) Modal */}
+      {viewMed && (
+        <div className="fixed inset-0 bg-black/55 backdrop-blur-sm z-50 flex items-center justify-center p-2 sm:p-4">
+          <div className="surface rounded-2xl sm:rounded-3xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl text-xs">
+            <div className="px-5 py-3.5 border-b border-c flex items-center justify-between gap-2 shrink-0">
+              <div>
+                <div className="text-[11px] font-bold accent-text uppercase">
+                  {viewMed.company_name} · {viewMed.dosage_form} · {viewMed.category}
+                </div>
+                <h3 className="text-base font-extrabold text-primary-c">{viewMed.name}</h3>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = viewMed;
+                    setViewMed(null);
+                    openEditMedicine(target);
+                  }}
+                  className="surface-2 px-3 py-1.5 rounded-xl font-bold inline-flex items-center gap-1"
+                >
+                  <Edit3 className="w-3.5 h-3.5" /> Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMed(null)}
+                  className="surface-2 px-2.5 py-1.5 rounded-xl font-bold text-muted-c"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="surface-2 rounded-xl p-2.5">
+                  <div className="text-muted-c">Available Stock</div>
+                  <div className="font-extrabold text-primary-c">{viewMed.qty_human}</div>
+                  <div className="text-[10px] text-muted-c">{viewMed.total_qty_base} {viewMed.base_unit}</div>
+                </div>
+                <div className="surface-2 rounded-xl p-2.5">
+                  <div className="text-muted-c">{canSeeCost ? 'Buy / Sale (Base)' : 'Sale Price'}</div>
+                  <div className="font-extrabold text-primary-c">
+                    {canSeeCost ? `${fmtRs(viewMed.purchase_price_base)} / ${fmtRs(viewMed.sale_price_base)}` : fmtRs(viewMed.sale_price_base)}
+                  </div>
+                  <div className="text-[10px] text-muted-c">Strip: {fmtRs(viewMed.sale_price_strip)}</div>
+                </div>
+                <div className="surface-2 rounded-xl p-2.5">
+                  <div className="text-muted-c">Rack / Min Alert</div>
+                  <div className="font-bold text-primary-c">{viewMed.rack_no || '—'} / Min {viewMed.min_stock_level}</div>
+                  <div className="text-[10px] text-muted-c">Pack: {viewMed.units_per_strip}×{viewMed.strips_per_box}</div>
+                </div>
+                <div className="surface-2 rounded-xl p-2.5">
+                  <div className="text-muted-c">Entered By</div>
+                  <div className="font-bold text-primary-c">{viewMed.entered_by_name || 'System'}</div>
+                  <div className="text-[10px] font-mono text-muted-c">{viewMed.entry_date || String(viewMed.created_at || '').slice(0, 10)}</div>
+                </div>
+              </div>
+
+              <div className="surface-2 rounded-xl p-3 flex flex-wrap gap-3">
+                <span>Formula: <strong>{viewMed.generic_name || '—'}</strong></span>
+                <span>Strength: <strong>{viewMed.strength || '—'}</strong></span>
+                <span>Next FEFO Expiry: <strong className="font-mono">{viewMed.next_expiry || '—'}</strong></span>
+                {viewMed.is_controlled && <span className="px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-700 font-bold">Controlled Drug</span>}
+                {viewMed.is_fridge_item && <span className="px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-700 font-bold">Fridge Item</span>}
+              </div>
+
+              <div>
+                <div className="font-bold text-primary-c mb-1.5">Active Batches ({(viewMed.batches || []).length})</div>
+                <div className="border border-c rounded-xl overflow-hidden overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead className="surface-2 text-left text-muted-c">
+                      <tr>
+                        <th className="px-3 py-2">Batch #</th>
+                        <th className="px-3 py-2">Expiry</th>
+                        <th className="px-3 py-2 text-right">Qty</th>
+                        {canSeeCost && <th className="px-3 py-2 text-right">Buy</th>}
+                        <th className="px-3 py-2 text-right">Sale</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-c">
+                      {(viewMed.batches || []).map((b: any) => (
+                        <tr key={b.id}>
+                          <td className="px-3 py-2 font-mono font-bold">{b.batch_no}</td>
+                          <td className="px-3 py-2 font-mono">{b.expiry_date}</td>
+                          <td className="px-3 py-2 text-right font-bold">{b.qty_base} {viewMed.base_unit}</td>
+                          {canSeeCost && <td className="px-3 py-2 text-right">{fmtRs(b.purchase_price_base)}</td>}
+                          <td className="px-3 py-2 text-right font-bold">{fmtRs(b.sale_price_base)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           </div>
         </div>

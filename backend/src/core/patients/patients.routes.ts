@@ -192,6 +192,38 @@ patientsRouter.patch('/:id', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
+// Safe Soft-Delete / Archive Patient Profile (Owner only — blocks if unpaid Udhaar balance > 0!)
+patientsRouter.delete('/:id', requireAuth, (req, res) => {
+  if (req.user!.role !== 'OWNER') {
+    res.status(403).json({ error: 'Only Owner can archive a patient profile.' });
+    return;
+  }
+  const id = Number(req.params.id);
+  const db = getDb();
+  const existing = db.prepare('SELECT * FROM patients WHERE id = ? AND branch_id = ?').get(id, req.user!.branchId) as any;
+  if (!existing) {
+    res.status(404).json({ error: 'Patient not found.' });
+    return;
+  }
+  if (Number(existing.balance_due || 0) > 0) {
+    res.status(400).json({
+      error: `Cannot archive ${existing.full_name} while Rs. ${existing.balance_due} Udhaar balance is still pending.`,
+    });
+    return;
+  }
+  db.prepare('UPDATE patients SET is_active = 0, updated_at = ? WHERE id = ?').run(getPktIsoNow(), id);
+  logAudit({
+    user: req.user,
+    module: 'CORE',
+    action: 'PATIENT_SOFT_DELETE',
+    entityType: 'PATIENT',
+    entityId: id,
+    summary: `Archived patient profile ${existing.full_name} (${existing.patient_code})`,
+    ipAddress: getClientIp(req),
+  });
+  res.json({ ok: true });
+});
+
 // COMPLETE UNIFIED PATIENT HISTORY TIMELINE (OPD + LAB + ULTRASOUND + OPERATION + SVD + NEBULIZATION + PHARMACY + PAYMENTS)
 patientsRouter.get('/:id/history', requireAuth, (req, res) => {
   const id = Number(req.params.id);

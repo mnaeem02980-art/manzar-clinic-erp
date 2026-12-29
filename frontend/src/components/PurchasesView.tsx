@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Truck, Plus, Trash2, Building, Wallet, AlertCircle, Printer } from 'lucide-react';
+import { Truck, Plus, Trash2, Building, AlertCircle, Printer, Eye, Edit3, X } from 'lucide-react';
 import { apiRequest, fmtRs, type AuthUser } from '../lib/api';
 import { usePrintStudio } from '../lib/printContext';
 
@@ -38,6 +38,14 @@ export const PurchasesView: React.FC<Props> = ({ user }) => {
   const [newComp, setNewComp] = useState({ name: '', shortCode: '' });
   const [ledgerData, setLedgerData] = useState<any>(null);
   const [supPayAmt, setSupPayAmt] = useState('');
+  const [viewPurchase, setViewPurchase] = useState<any>(null);
+  const [editSup, setEditSup] = useState<{
+    id: number;
+    name: string;
+    contactPerson: string;
+    phone: string;
+    address: string;
+  } | null>(null);
   const { openPrintStudio } = usePrintStudio();
 
   const load = async () => {
@@ -141,6 +149,42 @@ export const PurchasesView: React.FC<Props> = ({ user }) => {
       setShowAddSup(false);
       setNewSup({ name: '', contactPerson: '', phone: '', address: '' });
       setNotice('New supplier added.');
+      load();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const handleUpdateSupplier = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editSup) return;
+    setError('');
+    try {
+      await apiRequest(`/api/pharmacy/suppliers/${editSup.id}`, {
+        method: 'PATCH',
+        body: {
+          name: editSup.name,
+          contactPerson: editSup.contactPerson,
+          phone: editSup.phone,
+          address: editSup.address,
+        },
+      });
+      setNotice(`Supplier "${editSup.name}" updated.`);
+      setEditSup(null);
+      load();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const handleDeleteSupplier = async (s: any) => {
+    if (!window.confirm(`Safe-delete (archive) supplier "${s.name}"? Historical purchase bills stay 100% preserved.`)) {
+      return;
+    }
+    setError('');
+    try {
+      await apiRequest(`/api/pharmacy/suppliers/${s.id}`, { method: 'DELETE' });
+      setNotice(`Supplier "${s.name}" archived safely.`);
       load();
     } catch (err: any) {
       setError(err.message);
@@ -473,25 +517,56 @@ export const PurchasesView: React.FC<Props> = ({ user }) => {
         <div className="surface rounded-2xl p-4 lg:col-span-5 space-y-2.5">
           <h3 className="text-sm font-bold text-primary-c">Suppliers &amp; Payable Ledger</h3>
           {suppliers.map((s) => (
-            <div key={s.id} className="surface-2 rounded-xl p-3 flex items-center justify-between gap-2 text-xs">
-              <div>
-                <div className="font-bold text-primary-c">{s.name}</div>
+            <div key={s.id} className="surface-2 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="min-w-0">
+                <div className="font-bold text-primary-c truncate">{s.name}</div>
                 <div className="text-[11px] text-muted-c">
                   {s.contact_person || '—'} · {s.phone || '—'} · {s.purchase_count} bill(s)
                 </div>
               </div>
-              <div className="text-right">
+              <div className="text-right shrink-0">
                 <div className={`font-extrabold ${s.balance_payable > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
                   {s.balance_payable > 0 ? `Payable: ${fmtRs(s.balance_payable)}` : 'Clear'}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => openSupplierLedger(s.id)}
-                  className="text-[11px] font-bold hover:underline inline-flex items-center gap-1 mt-0.5"
-                  style={{ color: 'var(--accent)' }}
-                >
-                  <Wallet className="w-3 h-3" /> Ledger / Pay
-                </button>
+                <div className="inline-flex items-center gap-1 mt-1">
+                  <button
+                    type="button"
+                    onClick={() => openSupplierLedger(s.id)}
+                    className="surface px-2 py-1 rounded-lg text-[11px] font-bold text-primary-c inline-flex items-center gap-1"
+                    title="View Supplier Ledger & Pay"
+                  >
+                    <Eye className="w-3 h-3" style={{ color: 'var(--accent)' }} /> View
+                  </button>
+                  {(user.role === 'OWNER' || user.role === 'PURCHASE_STAFF') && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditSup({
+                          id: s.id,
+                          name: s.name || '',
+                          contactPerson: s.contact_person || '',
+                          phone: s.phone || '',
+                          address: s.address || '',
+                        })
+                      }
+                      className="surface px-2 py-1 rounded-lg text-[11px] font-bold text-primary-c inline-flex items-center gap-1"
+                      title="Edit Supplier Details"
+                    >
+                      <Edit3 className="w-3 h-3" /> Edit
+                    </button>
+                  )}
+                  {user.role === 'OWNER' && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSupplier(s)}
+                      className="p-1 rounded-lg bg-rose-500/15 text-rose-600 hover:bg-rose-500/25"
+                      title="Safe Delete Supplier (Owner Only)"
+                      aria-label={`Delete supplier ${s.name}`}
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           ))}
@@ -507,7 +582,7 @@ export const PurchasesView: React.FC<Props> = ({ user }) => {
                 <th className="py-2 px-2">Items</th>
                 <th className="py-2 px-2 text-right">Net Total</th>
                 <th className="py-2 px-2">Entered By</th>
-                <th className="py-2 pl-2 text-right">Print</th>
+                <th className="py-2 pl-2 text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -528,13 +603,25 @@ export const PurchasesView: React.FC<Props> = ({ user }) => {
                   </td>
                   <td className="py-2.5 px-2 text-muted-c">{p.entered_by_name}</td>
                   <td className="py-2.5 pl-2 text-right">
-                    <button
-                      type="button"
-                      onClick={() => printPurchaseBill(p)}
-                      className="surface-2 px-2 py-1 rounded-lg font-bold text-primary-c inline-flex items-center gap-1"
-                    >
-                      <Printer className="w-3 h-3" /> Print
-                    </button>
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setViewPurchase(p)}
+                        className="surface-2 px-2 py-1 rounded-lg font-bold text-primary-c inline-flex items-center gap-1"
+                        title="View Purchase Invoice Details"
+                        aria-label={`View purchase ${p.purchase_no}`}
+                      >
+                        <Eye className="w-3 h-3" style={{ color: 'var(--accent)' }} /> View
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => printPurchaseBill(p)}
+                        className="surface-2 px-2 py-1 rounded-lg font-bold text-primary-c inline-flex items-center gap-1"
+                        title="Edit & Print Purchase Bill"
+                      >
+                        <Printer className="w-3 h-3" /> Print
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -611,6 +698,175 @@ export const PurchasesView: React.FC<Props> = ({ user }) => {
                   <span className="font-bold text-emerald-600">{fmtRs(pm.amount)}</span>
                 </div>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Supplier Modal */}
+      {editSup && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <form onSubmit={handleUpdateSupplier} className="surface rounded-3xl max-w-md w-full p-6 space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-primary-c">Edit Supplier Details</h3>
+              <button type="button" onClick={() => setEditSup(null)} className="p-1.5 rounded-lg surface-2 text-muted-c">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div>
+              <label className="block font-semibold text-secondary-c mb-1">Supplier Name *</label>
+              <input
+                required
+                value={editSup.name}
+                onChange={(e) => setEditSup((p) => (p ? { ...p, name: e.target.value } : p))}
+                className="input-field"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-secondary-c mb-1">Contact Person</label>
+              <input
+                value={editSup.contactPerson}
+                onChange={(e) => setEditSup((p) => (p ? { ...p, contactPerson: e.target.value } : p))}
+                className="input-field"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-secondary-c mb-1">Phone</label>
+              <input
+                value={editSup.phone}
+                onChange={(e) => setEditSup((p) => (p ? { ...p, phone: e.target.value } : p))}
+                className="input-field"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-secondary-c mb-1">Address</label>
+              <input
+                value={editSup.address}
+                onChange={(e) => setEditSup((p) => (p ? { ...p, address: e.target.value } : p))}
+                className="input-field"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditSup(null)} className="surface-2 px-4 py-2 rounded-xl font-bold">
+                Cancel
+              </button>
+              <button type="submit" className="btn-accent px-4 py-2 rounded-xl font-bold">
+                Update Supplier
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* View Purchase Invoice Detail Modal (Eye Icon) */}
+      {viewPurchase && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
+          <div className="surface rounded-3xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden text-xs">
+            <div className="flex items-center justify-between gap-2 px-5 py-4 border-b border-c shrink-0">
+              <div>
+                <h3 className="text-base font-extrabold text-primary-c flex items-center gap-2">
+                  <Eye className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+                  Purchase Invoice — {viewPurchase.purchase_no}
+                </h3>
+                <div className="text-[11px] text-muted-c mt-0.5">
+                  {viewPurchase.supplier_name} · Date: {viewPurchase.purchase_date} · Entered By: {viewPurchase.entered_by_name}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewPurchase(null)}
+                className="p-1.5 rounded-lg surface-2 text-muted-c hover:text-primary-c"
+                aria-label="Close purchase preview"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto px-5 py-4 space-y-3 flex-1">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="surface-2 rounded-xl p-2.5">
+                  <div className="text-[10px] text-muted-c">Supplier Invoice #</div>
+                  <div className="font-bold text-primary-c mt-0.5">{viewPurchase.supplier_invoice_no || 'N/A'}</div>
+                </div>
+                <div className="surface-2 rounded-xl p-2.5">
+                  <div className="text-[10px] text-muted-c">Status</div>
+                  <div className="font-bold text-primary-c mt-0.5">{viewPurchase.payment_status}</div>
+                </div>
+                <div className="surface-2 rounded-xl p-2.5">
+                  <div className="text-[10px] text-muted-c">Paid / Due</div>
+                  <div className="font-bold text-emerald-600 mt-0.5">
+                    {fmtRs(viewPurchase.paid_amount)} /{' '}
+                    <span className={viewPurchase.due_amount > 0 ? 'text-amber-600' : 'text-muted-c'}>
+                      {fmtRs(viewPurchase.due_amount)}
+                    </span>
+                  </div>
+                </div>
+                <div className="surface-2 rounded-xl p-2.5">
+                  <div className="text-[10px] text-muted-c">Net Total</div>
+                  <div className="font-extrabold mt-0.5" style={{ color: 'var(--accent)' }}>
+                    {fmtRs(viewPurchase.net_total)}
+                  </div>
+                </div>
+              </div>
+
+              {viewPurchase.notes && (
+                <div className="surface-2 rounded-xl p-2.5 text-[11px]">
+                  <span className="font-bold text-secondary-c">Notes: </span>
+                  <span className="text-primary-c">{viewPurchase.notes}</span>
+                </div>
+              )}
+
+              <div className="surface-2 rounded-xl overflow-x-auto">
+                <table className="w-full text-[11px]">
+                  <thead>
+                    <tr className="border-b border-c text-muted-c text-left">
+                      <th className="py-2 px-3">Medicine</th>
+                      <th className="py-2 px-2">Batch / Expiry</th>
+                      <th className="py-2 px-2 text-right">Paid Qty</th>
+                      <th className="py-2 px-2 text-right">Bonus</th>
+                      <th className="py-2 px-2 text-right">Cost/Unit</th>
+                      <th className="py-2 px-3 text-right">Line Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(viewPurchase.items || []).map((it: any, i: number) => (
+                      <tr key={it.id || i} className="border-b border-c last:border-0">
+                        <td className="py-2 px-3 font-bold text-primary-c">{it.medicine_name}</td>
+                        <td className="py-2 px-2 font-mono text-secondary-c">
+                          {it.batch_no} ({it.expiry_date})
+                        </td>
+                        <td className="py-2 px-2 text-right font-semibold">
+                          {it.qty_paid_units} {it.unit_type}
+                        </td>
+                        <td className="py-2 px-2 text-right text-emerald-600 font-semibold">+{it.bonus_units || 0}</td>
+                        <td className="py-2 px-2 text-right">{fmtRs(it.cost_per_unit)}</td>
+                        <td className="py-2 px-3 text-right font-bold">{fmtRs(it.line_total)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-c shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const p = viewPurchase;
+                  setViewPurchase(null);
+                  printPurchaseBill(p);
+                }}
+                className="btn-accent px-4 py-2 rounded-xl font-bold inline-flex items-center gap-1.5"
+              >
+                <Printer className="w-3.5 h-3.5" /> Edit &amp; Print Bill
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewPurchase(null)}
+                className="surface-2 px-4 py-2 rounded-xl font-bold text-primary-c"
+              >
+                Close
+              </button>
             </div>
           </div>
         </div>

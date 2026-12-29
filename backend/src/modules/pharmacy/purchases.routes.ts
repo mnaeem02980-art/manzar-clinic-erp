@@ -61,6 +61,71 @@ purchasesRouter.post('/suppliers', requireAuth, requireRole('OWNER', 'PURCHASE_S
   res.status(201).json({ id, name: cleanName });
 });
 
+purchasesRouter.patch('/suppliers/:id', requireAuth, requireRole('OWNER', 'PURCHASE_STAFF'), (req, res) => {
+  const id = Number(req.params.id);
+  const db = getDb();
+  const existing = db.prepare('SELECT * FROM suppliers WHERE id = ? AND branch_id = ?').get(id, req.user!.branchId) as any;
+  if (!existing) {
+    res.status(404).json({ error: 'Supplier not found.' });
+    return;
+  }
+  const { name, contactPerson, phone, address } = req.body ?? {};
+  const next = {
+    name: name !== undefined ? String(name).trim() : existing.name,
+    contact_person: contactPerson !== undefined ? String(contactPerson).trim() : existing.contact_person,
+    phone: phone !== undefined ? String(phone).trim() : existing.phone,
+    address: address !== undefined ? String(address).trim() : existing.address,
+  };
+  if (!next.name) {
+    res.status(400).json({ error: 'Supplier name cannot be empty.' });
+    return;
+  }
+  db.prepare('UPDATE suppliers SET name = ?, contact_person = ?, phone = ?, address = ? WHERE id = ?').run(
+    next.name,
+    next.contact_person,
+    next.phone,
+    next.address,
+    id
+  );
+  logAudit({
+    user: req.user,
+    module: 'PHARMACY',
+    action: 'SUPPLIER_UPDATE',
+    entityType: 'SUPPLIER',
+    entityId: id,
+    summary: `Updated supplier "${next.name}"`,
+    before: { name: existing.name, phone: existing.phone },
+    after: next,
+    ipAddress: getClientIp(req),
+  });
+  res.json({ ok: true });
+});
+
+purchasesRouter.delete('/suppliers/:id', requireAuth, requireRole('OWNER'), (req, res) => {
+  const id = Number(req.params.id);
+  const db = getDb();
+  const existing = db.prepare('SELECT * FROM suppliers WHERE id = ? AND branch_id = ?').get(id, req.user!.branchId) as any;
+  if (!existing) {
+    res.status(404).json({ error: 'Supplier not found.' });
+    return;
+  }
+  if (Number(existing.balance_payable || 0) > 0) {
+    res.status(400).json({ error: `Cannot remove supplier "${existing.name}" while payable balance Rs. ${existing.balance_payable} is pending.` });
+    return;
+  }
+  db.prepare('UPDATE suppliers SET is_active = 0 WHERE id = ?').run(id);
+  logAudit({
+    user: req.user,
+    module: 'PHARMACY',
+    action: 'SUPPLIER_SOFT_DELETE',
+    entityType: 'SUPPLIER',
+    entityId: id,
+    summary: `Archived supplier "${existing.name}"`,
+    ipAddress: getClientIp(req),
+  });
+  res.json({ ok: true });
+});
+
 purchasesRouter.get('/suppliers/:id/ledger', requireAuth, (req, res) => {
   const id = Number(req.params.id);
   const db = getDb();

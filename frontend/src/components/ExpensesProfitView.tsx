@@ -4,6 +4,8 @@ import {
   Plus,
   Printer,
   FileSpreadsheet,
+  Eye,
+  Edit3,
   Trash2,
   Handshake,
   Receipt,
@@ -55,6 +57,8 @@ export const ExpensesProfitView: React.FC<Props> = ({ user }) => {
   const [deptFilter, setDeptFilter] = useState('ALL');
   const [loading, setLoading] = useState(true);
   const [showAddExp, setShowAddExp] = useState(false);
+  const [viewExp, setViewExp] = useState<any>(null);
+  const [editingExp, setEditingExp] = useState<any>(null);
   const [showSplitModal, setShowSplitModal] = useState(false);
   const [splitForm, setSplitForm] = useState({ partnerName: '', ownerPct: '50', partnerPct: '50' });
   const [newExp, setNewExp] = useState({
@@ -109,16 +113,40 @@ export const ExpensesProfitView: React.FC<Props> = ({ user }) => {
     load();
   }, [period, deptFilter]);
 
+  const openEditExpense = (ex: any) => {
+    setEditingExp(ex);
+    setNewExp({
+      expenseDate: ex.expense_date || todayYmd(),
+      department: ex.department as ExpenseDepartment,
+      category: ex.category || EXPENSE_CATEGORIES[0],
+      description: ex.description || '',
+      amount: String(ex.amount ?? ''),
+      paidTo: ex.paid_to || '',
+      paymentMethod: ex.payment_method || 'CASH',
+      notes: ex.notes || '',
+    });
+    setShowAddExp(true);
+  };
+
   const handleAddExpense = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     try {
-      await apiRequest('/api/clinic/expenses', {
-        method: 'POST',
-        body: { ...newExp, amount: Number(newExp.amount) },
-      });
-      setNotice(`Expense recorded (${newExp.department}): ${newExp.description} — ${fmtRs(Number(newExp.amount))}`);
+      if (editingExp) {
+        await apiRequest(`/api/clinic/expenses/${editingExp.id}`, {
+          method: 'PATCH',
+          body: { ...newExp, amount: Number(newExp.amount) },
+        });
+        setNotice(`Expense updated (${newExp.department}): ${newExp.description} — ${fmtRs(Number(newExp.amount))}`);
+      } else {
+        await apiRequest('/api/clinic/expenses', {
+          method: 'POST',
+          body: { ...newExp, amount: Number(newExp.amount) },
+        });
+        setNotice(`Expense recorded (${newExp.department}): ${newExp.description} — ${fmtRs(Number(newExp.amount))}`);
+      }
       setShowAddExp(false);
+      setEditingExp(null);
       setNewExp({
         expenseDate: todayYmd(),
         department: 'GENERAL_CLINIC',
@@ -264,7 +292,20 @@ export const ExpensesProfitView: React.FC<Props> = ({ user }) => {
           </button>
           <button
             type="button"
-            onClick={() => setShowAddExp(true)}
+            onClick={() => {
+              setEditingExp(null);
+              setNewExp({
+                expenseDate: todayYmd(),
+                department: 'GENERAL_CLINIC',
+                category: EXPENSE_CATEGORIES[0],
+                description: '',
+                amount: '',
+                paidTo: '',
+                paymentMethod: 'CASH',
+                notes: '',
+              });
+              setShowAddExp(true);
+            }}
             className="btn-accent px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5"
           >
             <Plus className="w-4 h-4" />
@@ -448,13 +489,13 @@ export const ExpensesProfitView: React.FC<Props> = ({ user }) => {
                     <th className="px-3.5 py-2.5">Paid To</th>
                     <th className="px-3.5 py-2.5">Entered By</th>
                     <th className="px-3.5 py-2.5 text-right">Amount</th>
-                    {isOwner && <th className="px-3.5 py-2.5 text-right">Action</th>}
+                    <th className="px-3.5 py-2.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-c">
                   {(expData?.expenses || []).length === 0 ? (
                     <tr>
-                      <td colSpan={isOwner ? 7 : 6} className="px-4 py-6 text-center text-muted-c">
+                      <td colSpan={7} className="px-4 py-6 text-center text-muted-c">
                         No expenses recorded for this period.
                       </td>
                     </tr>
@@ -470,18 +511,39 @@ export const ExpensesProfitView: React.FC<Props> = ({ user }) => {
                         <td className="px-3.5 py-2.5">{ex.paid_to || '—'}</td>
                         <td className="px-3.5 py-2.5 text-secondary-c">{ex.entered_by_name}</td>
                         <td className="px-3.5 py-2.5 text-right font-extrabold text-red-600">{fmtRs(ex.amount)}</td>
-                        {isOwner && (
-                          <td className="px-3.5 py-2.5 text-right">
+                        <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => handleDeleteExpense(ex)}
-                              className="p-1.5 rounded-lg border border-red-300 text-red-600 hover:bg-red-500/10"
-                              title="Safe Delete Expense"
+                              onClick={() => setViewExp(ex)}
+                              className="p-1.5 rounded-lg bg-sky-500/15 text-sky-700 hover:bg-sky-500/25"
+                              title="View Expense Voucher"
+                              aria-label={`View Expense ${ex.id}`}
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Eye className="w-3.5 h-3.5" />
                             </button>
-                          </td>
-                        )}
+                            <button
+                              type="button"
+                              onClick={() => openEditExpense(ex)}
+                              className="p-1.5 rounded-lg border border-c hover:bg-black/5"
+                              title="Edit / Update Expense"
+                              aria-label={`Edit Expense ${ex.id}`}
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            {isOwner && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteExpense(ex)}
+                                className="p-1.5 rounded-lg border border-red-300 text-red-600 hover:bg-red-500/10"
+                                title="Safe Delete Expense"
+                                aria-label={`Delete Expense ${ex.id}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
                       </tr>
                     ))
                   )}
@@ -492,13 +554,58 @@ export const ExpensesProfitView: React.FC<Props> = ({ user }) => {
         </>
       ) : null}
 
-      {/* Add Expense Modal */}
+      {/* Expense Voucher View (Eye) Modal */}
+      {viewExp && (
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-center justify-center p-3">
+          <div className="surface rounded-2xl w-full max-w-md p-5 space-y-3 shadow-2xl text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-primary-c">Expense Voucher Details</h3>
+              <button type="button" onClick={() => setViewExp(null)}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="surface-muted rounded-xl p-3 space-y-1.5">
+              <div className="flex justify-between"><span>Date:</span><strong className="font-mono">{viewExp.expense_date}</strong></div>
+              <div className="flex justify-between"><span>Department:</span><strong>{viewExp.department}</strong></div>
+              <div className="flex justify-between"><span>Category:</span><strong>{viewExp.category}</strong></div>
+              <div className="flex justify-between"><span>Amount:</span><strong className="text-red-600 text-sm">{fmtRs(viewExp.amount)}</strong></div>
+              <div className="flex justify-between"><span>Paid To:</span><strong>{viewExp.paid_to || '—'}</strong></div>
+              <div className="flex justify-between"><span>Method:</span><strong>{viewExp.payment_method || 'CASH'}</strong></div>
+              <div className="flex justify-between"><span>Entered By:</span><strong>{viewExp.entered_by_name}</strong></div>
+            </div>
+            <div className="surface-muted rounded-xl p-3">
+              <strong>Description:</strong> {viewExp.description}
+              {viewExp.notes ? <div className="mt-1 text-secondary-c">Notes: {viewExp.notes}</div> : null}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = viewExp;
+                  setViewExp(null);
+                  openEditExpense(target);
+                }}
+                className="px-3 py-1.5 rounded-xl border border-c font-bold inline-flex items-center gap-1"
+              >
+                <Edit3 className="w-3.5 h-3.5" /> Edit
+              </button>
+              <button type="button" onClick={() => setViewExp(null)} className="btn-accent px-4 py-1.5 rounded-xl font-bold">
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add / Edit Expense Modal */}
       {showAddExp && (
         <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-center justify-center p-3">
           <form onSubmit={handleAddExpense} className="surface rounded-2xl w-full max-w-lg p-5 space-y-3 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-extrabold text-primary-c">Record Clinic / Department Expense</h3>
-              <button type="button" onClick={() => setShowAddExp(false)}>
+              <h3 className="text-base font-extrabold text-primary-c">
+                {editingExp ? 'Edit / Update Expense Record' : 'Record Clinic / Department Expense'}
+              </h3>
+              <button type="button" onClick={() => { setShowAddExp(false); setEditingExp(null); }}>
                 <X className="w-4 h-4" />
               </button>
             </div>

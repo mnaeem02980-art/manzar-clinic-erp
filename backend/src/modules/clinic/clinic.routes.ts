@@ -591,6 +591,55 @@ clinicRouter.post('/expenses', requireAuth, requireRole('OWNER', 'PARTNER'), (re
   res.status(201).json({ id, amount: amt });
 });
 
+clinicRouter.patch('/expenses/:id', requireAuth, requireRole('OWNER', 'PARTNER'), (req, res) => {
+  const id = Number(req.params.id);
+  const db = getDb();
+  const ex = db.prepare('SELECT * FROM clinic_expenses WHERE id = ? AND branch_id = ?').get(id, req.user!.branchId) as any;
+  if (!ex || ex.is_deleted) {
+    res.status(404).json({ error: 'Expense not found.' });
+    return;
+  }
+  const { expenseDate, department, category, description, amount, paidTo, paymentMethod, notes } = req.body ?? {};
+  const nextDept = department !== undefined ? String(department).toUpperCase() : ex.department;
+  if (!(VALID_EXPENSE_DEPTS as readonly string[]).includes(nextDept)) {
+    res.status(400).json({ error: 'Invalid expense department.' });
+    return;
+  }
+  const nextAmt = amount !== undefined ? roundMoney(Number(amount)) : ex.amount;
+  if (!nextAmt || nextAmt <= 0) {
+    res.status(400).json({ error: 'Positive expense amount is required.' });
+    return;
+  }
+  const next = {
+    expense_date: expenseDate ? String(expenseDate).slice(0, 10) : ex.expense_date,
+    department: nextDept,
+    category: category !== undefined ? String(category).trim() : ex.category,
+    description: description !== undefined ? String(description).trim() : ex.description,
+    amount: nextAmt,
+    paid_to: paidTo !== undefined ? String(paidTo).trim() : ex.paid_to,
+    payment_method: paymentMethod !== undefined ? String(paymentMethod).toUpperCase() : ex.payment_method,
+    notes: notes !== undefined ? String(notes).trim() : ex.notes,
+  };
+  db.prepare(
+    `UPDATE clinic_expenses
+     SET expense_date = ?, department = ?, category = ?, description = ?, amount = ?, paid_to = ?, payment_method = ?, notes = ?
+     WHERE id = ?`
+  ).run(next.expense_date, next.department, next.category, next.description, next.amount, next.paid_to, next.payment_method, next.notes, id);
+
+  logAudit({
+    user: req.user,
+    module: 'EXPENSES',
+    action: 'EXPENSE_UPDATE',
+    entityType: 'EXPENSE',
+    entityId: id,
+    summary: `Updated expense #${id}: ${next.description} (Rs. ${ex.amount} -> Rs. ${next.amount})`,
+    before: { department: ex.department, category: ex.category, description: ex.description, amount: ex.amount },
+    after: next,
+    ipAddress: getClientIp(req),
+  });
+  res.json({ ok: true, id, amount: next.amount });
+});
+
 clinicRouter.delete('/expenses/:id', requireAuth, requireRole('OWNER'), (req, res) => {
   const id = Number(req.params.id);
   const db = getDb();

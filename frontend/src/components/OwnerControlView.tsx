@@ -12,6 +12,7 @@ import {
   Printer,
   Copy,
   KeyRound,
+  Edit3,
   Check,
 } from 'lucide-react';
 import {
@@ -64,6 +65,8 @@ export const OwnerControlView: React.FC<Props> = ({
   const [accessEditUser, setAccessEditUser] = useState<any>(null);
   const [accessMods, setAccessMods] = useState<string[]>([]);
   const [accessCnic, setAccessCnic] = useState(false);
+  const [editStaffTarget, setEditStaffTarget] = useState<any>(null);
+  const [editStaffForm, setEditStaffForm] = useState({ fullName: '', phone: '', role: 'PHARMACIST' as UserRole, maxDiscountPct: '5' });
   const [createdLoginCard, setCreatedLoginCard] = useState<{
     fullName: string;
     username: string;
@@ -211,6 +214,28 @@ export const OwnerControlView: React.FC<Props> = ({
       });
       setNotice(`Module access & CNIC privacy updated for ${accessEditUser.full_name}.`);
       setAccessEditUser(null);
+      load();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const saveEditStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editStaffTarget) return;
+    setError('');
+    try {
+      await apiRequest(`/api/core/users/${editStaffTarget.id}`, {
+        method: 'PATCH',
+        body: {
+          fullName: editStaffForm.fullName,
+          phone: editStaffForm.phone,
+          role: editStaffForm.role,
+          maxDiscountPct: Number(editStaffForm.maxDiscountPct) || 0,
+        },
+      });
+      setNotice(`Updated account "${editStaffForm.fullName}" successfully.`);
+      setEditStaffTarget(null);
       load();
     } catch (err: any) {
       setError(err.message);
@@ -425,6 +450,22 @@ export const OwnerControlView: React.FC<Props> = ({
                   </span>
                   {u.role !== 'OWNER' && (
                     <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditStaffTarget(u);
+                          setEditStaffForm({
+                            fullName: u.full_name || '',
+                            phone: u.phone || '',
+                            role: u.role as UserRole,
+                            maxDiscountPct: String(u.max_discount_pct ?? 5),
+                          });
+                        }}
+                        className="surface px-2.5 py-1 rounded-lg font-semibold inline-flex items-center gap-1"
+                        title="Edit Staff Name, Role, Phone & Max Discount"
+                      >
+                        <Edit3 className="w-3 h-3" /> Edit
+                      </button>
                       <button
                         type="button"
                         onClick={() => openAccessEditor(u)}
@@ -737,6 +778,43 @@ export const OwnerControlView: React.FC<Props> = ({
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setAccessEditUser(null)} className="surface-2 px-4 py-2 rounded-xl font-bold">Cancel</button>
               <button type="submit" className="btn-accent px-4 py-2 rounded-xl font-bold">Save Access Rules</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Edit Staff Details Modal */}
+      {editStaffTarget && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <form onSubmit={saveEditStaff} className="surface rounded-3xl max-w-md w-full p-6 space-y-3 text-xs">
+            <h3 className="text-base font-extrabold text-primary-c">Edit Account — @{editStaffTarget.username}</h3>
+            <div>
+              <label className="block text-[11px] text-muted-c mb-1">Full Name *</label>
+              <input required value={editStaffForm.fullName} onChange={(e) => setEditStaffForm({ ...editStaffForm, fullName: e.target.value })} className="input-field" />
+            </div>
+            <div>
+              <label className="block text-[11px] text-muted-c mb-1">Role</label>
+              <select value={editStaffForm.role} onChange={(e) => setEditStaffForm({ ...editStaffForm, role: e.target.value as UserRole })} className="input-field">
+                <option value="PARTNER">Business Partner</option>
+                <option value="RECEPTION_CLINIC">Clinic Reception / Desk</option>
+                <option value="PHARMACIST">Pharmacist</option>
+                <option value="PURCHASE_STAFF">Purchase Staff</option>
+                <option value="OWNER">Owner / Admin</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] text-muted-c mb-1">Phone</label>
+                <input value={editStaffForm.phone} onChange={(e) => setEditStaffForm({ ...editStaffForm, phone: e.target.value })} className="input-field" />
+              </div>
+              <div>
+                <label className="block text-[11px] text-muted-c mb-1">Max Discount %</label>
+                <input type="number" min={0} max={100} value={editStaffForm.maxDiscountPct} onChange={(e) => setEditStaffForm({ ...editStaffForm, maxDiscountPct: e.target.value })} className="input-field" />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditStaffTarget(null)} className="surface-2 px-4 py-2 rounded-xl font-bold">Cancel</button>
+              <button type="submit" className="btn-accent px-4 py-2 rounded-xl font-bold">Save Changes</button>
             </div>
           </form>
         </div>

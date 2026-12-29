@@ -25,6 +25,8 @@ import {
   Wind,
   Wallet,
   Handshake,
+  Palette,
+  Zap,
 } from 'lucide-react';
 import { apiRequest, fmtRs, hasModuleAccess, type AuthUser, type ModuleItem } from '../lib/api';
 import { usePrintStudio } from '../lib/printContext';
@@ -47,6 +49,123 @@ const DEPT_TAB_MAP: Record<string, { tab: string; module: string; icon: React.Co
   NEBULIZATION: { tab: 'nebulization', module: 'NEBULIZATION', icon: Wind, color: 'text-cyan-600 bg-cyan-500/15' },
 };
 
+type ShortcutColorMode = 'vibrant' | 'pastel' | 'neon' | 'clean';
+
+interface ShortcutPalette {
+  vibrant: string;
+  pastel: string;
+  pastelIcon: string;
+  neon: string;
+  neonIcon: string;
+  cleanIcon: string;
+}
+
+const SHORTCUT_PALETTES: Record<string, ShortcutPalette> = {
+  blue: {
+    vibrant: 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-600/25',
+    pastel: 'bg-blue-500/15 border border-blue-500/35 text-blue-700 dark:text-blue-300',
+    pastelIcon: 'bg-blue-600 text-white',
+    neon: 'bg-slate-900 border border-blue-400/70 text-white shadow-sm shadow-blue-500/25',
+    neonIcon: 'bg-blue-500/25 text-blue-300 ring-1 ring-blue-400/50',
+    cleanIcon: 'bg-blue-600 text-white',
+  },
+  teal: {
+    vibrant: 'bg-gradient-to-br from-teal-500 to-emerald-600 text-white shadow-sm shadow-teal-600/25',
+    pastel: 'bg-teal-500/15 border border-teal-500/35 text-teal-700 dark:text-teal-300',
+    pastelIcon: 'bg-teal-600 text-white',
+    neon: 'bg-slate-900 border border-teal-400/70 text-white shadow-sm shadow-teal-500/25',
+    neonIcon: 'bg-teal-500/25 text-teal-300 ring-1 ring-teal-400/50',
+    cleanIcon: 'bg-teal-600 text-white',
+  },
+  violet: {
+    vibrant: 'bg-gradient-to-br from-violet-600 to-purple-600 text-white shadow-sm shadow-violet-600/25',
+    pastel: 'bg-violet-500/15 border border-violet-500/35 text-violet-700 dark:text-violet-300',
+    pastelIcon: 'bg-violet-600 text-white',
+    neon: 'bg-slate-900 border border-violet-400/70 text-white shadow-sm shadow-violet-500/25',
+    neonIcon: 'bg-violet-500/25 text-violet-300 ring-1 ring-violet-400/50',
+    cleanIcon: 'bg-violet-600 text-white',
+  },
+  sky: {
+    vibrant: 'bg-gradient-to-br from-sky-500 to-cyan-600 text-white shadow-sm shadow-sky-600/25',
+    pastel: 'bg-sky-500/15 border border-sky-500/35 text-sky-700 dark:text-sky-300',
+    pastelIcon: 'bg-sky-600 text-white',
+    neon: 'bg-slate-900 border border-sky-400/70 text-white shadow-sm shadow-sky-500/25',
+    neonIcon: 'bg-sky-500/25 text-sky-300 ring-1 ring-sky-400/50',
+    cleanIcon: 'bg-sky-600 text-white',
+  },
+  rose: {
+    vibrant: 'bg-gradient-to-br from-rose-500 to-red-600 text-white shadow-sm shadow-rose-600/25',
+    pastel: 'bg-rose-500/15 border border-rose-500/35 text-rose-700 dark:text-rose-300',
+    pastelIcon: 'bg-rose-600 text-white',
+    neon: 'bg-slate-900 border border-rose-400/70 text-white shadow-sm shadow-rose-500/25',
+    neonIcon: 'bg-rose-500/25 text-rose-300 ring-1 ring-rose-400/50',
+    cleanIcon: 'bg-rose-600 text-white',
+  },
+  pink: {
+    vibrant: 'bg-gradient-to-br from-pink-500 to-fuchsia-600 text-white shadow-sm shadow-pink-600/25',
+    pastel: 'bg-pink-500/15 border border-pink-500/35 text-pink-700 dark:text-pink-300',
+    pastelIcon: 'bg-pink-600 text-white',
+    neon: 'bg-slate-900 border border-pink-400/70 text-white shadow-sm shadow-pink-500/25',
+    neonIcon: 'bg-pink-500/25 text-pink-300 ring-1 ring-pink-400/50',
+    cleanIcon: 'bg-pink-600 text-white',
+  },
+  cyan: {
+    vibrant: 'bg-gradient-to-br from-cyan-500 to-blue-600 text-white shadow-sm shadow-cyan-600/25',
+    pastel: 'bg-cyan-500/15 border border-cyan-500/35 text-cyan-700 dark:text-cyan-300',
+    pastelIcon: 'bg-cyan-600 text-white',
+    neon: 'bg-slate-900 border border-cyan-400/70 text-white shadow-sm shadow-cyan-500/25',
+    neonIcon: 'bg-cyan-500/25 text-cyan-300 ring-1 ring-cyan-400/50',
+    cleanIcon: 'bg-cyan-600 text-white',
+  },
+  emerald: {
+    vibrant: 'bg-gradient-to-br from-emerald-600 to-green-600 text-white shadow-sm shadow-emerald-600/25',
+    pastel: 'bg-emerald-500/15 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300',
+    pastelIcon: 'bg-emerald-600 text-white',
+    neon: 'bg-slate-900 border border-emerald-400/70 text-white shadow-sm shadow-emerald-500/25',
+    neonIcon: 'bg-emerald-500/25 text-emerald-300 ring-1 ring-emerald-400/50',
+    cleanIcon: 'bg-emerald-600 text-white',
+  },
+  amber: {
+    vibrant: 'bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-sm shadow-amber-600/25',
+    pastel: 'bg-amber-500/15 border border-amber-500/35 text-amber-800 dark:text-amber-300',
+    pastelIcon: 'bg-amber-600 text-white',
+    neon: 'bg-slate-900 border border-amber-400/70 text-white shadow-sm shadow-amber-500/25',
+    neonIcon: 'bg-amber-500/25 text-amber-300 ring-1 ring-amber-400/50',
+    cleanIcon: 'bg-amber-500 text-white',
+  },
+  orange: {
+    vibrant: 'bg-gradient-to-br from-orange-500 to-red-500 text-white shadow-sm shadow-orange-600/25',
+    pastel: 'bg-orange-500/15 border border-orange-500/35 text-orange-700 dark:text-orange-300',
+    pastelIcon: 'bg-orange-600 text-white',
+    neon: 'bg-slate-900 border border-orange-400/70 text-white shadow-sm shadow-orange-500/25',
+    neonIcon: 'bg-orange-500/25 text-orange-300 ring-1 ring-orange-400/50',
+    cleanIcon: 'bg-orange-600 text-white',
+  },
+  indigo: {
+    vibrant: 'bg-gradient-to-br from-indigo-600 to-blue-700 text-white shadow-sm shadow-indigo-600/25',
+    pastel: 'bg-indigo-500/15 border border-indigo-500/35 text-indigo-700 dark:text-indigo-300',
+    pastelIcon: 'bg-indigo-600 text-white',
+    neon: 'bg-slate-900 border border-indigo-400/70 text-white shadow-sm shadow-indigo-500/25',
+    neonIcon: 'bg-indigo-500/25 text-indigo-300 ring-1 ring-indigo-400/50',
+    cleanIcon: 'bg-indigo-600 text-white',
+  },
+  slate: {
+    vibrant: 'bg-gradient-to-br from-slate-700 to-zinc-800 text-white shadow-sm shadow-slate-700/25',
+    pastel: 'bg-slate-500/15 border border-slate-500/35 text-slate-700 dark:text-slate-200',
+    pastelIcon: 'bg-slate-700 text-white',
+    neon: 'bg-slate-900 border border-slate-400/70 text-white shadow-sm shadow-slate-500/25',
+    neonIcon: 'bg-slate-500/25 text-slate-200 ring-1 ring-slate-400/50',
+    cleanIcon: 'bg-slate-700 text-white',
+  },
+};
+
+const SHORTCUT_MODES: Array<{ id: ShortcutColorMode; label: string }> = [
+  { id: 'vibrant', label: 'Vibrant' },
+  { id: 'pastel', label: 'Pastel' },
+  { id: 'neon', label: 'Neon' },
+  { id: 'clean', label: 'Clean' },
+];
+
 export const DashboardView: React.FC<Props> = ({ user, modules, onNavigate, onOpenPatientHistory }) => {
   const [data, setData] = useState<any>(null);
   const [clinicData, setClinicData] = useState<any>(null);
@@ -54,7 +173,25 @@ export const DashboardView: React.FC<Props> = ({ user, modules, onNavigate, onOp
   const [error, setError] = useState('');
   const [quickPatQuery, setQuickPatQuery] = useState('');
   const [quickPatMatches, setQuickPatMatches] = useState<any[]>([]);
+  const [shortcutMode, setShortcutMode] = useState<ShortcutColorMode>(() => {
+    try {
+      const saved = localStorage.getItem('manzar_shortcut_color_mode') as ShortcutColorMode | null;
+      if (saved && ['vibrant', 'pastel', 'neon', 'clean'].includes(saved)) return saved;
+    } catch {
+      // ignore
+    }
+    return 'vibrant';
+  });
   const { openPrintStudio } = usePrintStudio();
+
+  const changeShortcutMode = (mode: ShortcutColorMode) => {
+    setShortcutMode(mode);
+    try {
+      localStorage.setItem('manzar_shortcut_color_mode', mode);
+    } catch {
+      // ignore
+    }
+  };
 
   const load = async () => {
     setLoading(true);
@@ -106,8 +243,112 @@ export const DashboardView: React.FC<Props> = ({ user, modules, onNavigate, onOp
   const ov = clinicData?.overview;
   const deptCards = clinicData?.departmentCards || [];
 
+  const quickShortcuts: Array<{
+    key: string;
+    label: string;
+    tab: string;
+    filter?: string;
+    mod?: string;
+    ownerOnly?: boolean;
+    icon: React.ComponentType<any>;
+    color: keyof typeof SHORTCUT_PALETTES;
+  }> = [
+    { key: 'add-med', label: 'Add Medicine', tab: 'stock', filter: 'OPEN_ADD', mod: 'STOCK', icon: Plus, color: 'blue' },
+    { key: 'opd', label: 'OPD Visit', tab: 'opd', mod: 'OPD', icon: Stethoscope, color: 'teal' },
+    { key: 'lab', label: 'Lab Tests', tab: 'lab', mod: 'LAB', icon: FlaskConical, color: 'violet' },
+    { key: 'usg', label: 'Ultrasound', tab: 'ultrasound', mod: 'ULTRASOUND', icon: ScanLine, color: 'sky' },
+    { key: 'ot', label: 'Surgery / OT', tab: 'operation', mod: 'OPERATION', icon: Scissors, color: 'rose' },
+    { key: 'svd', label: 'Delivery (SVD)', tab: 'svd', mod: 'SVD', icon: Baby, color: 'pink' },
+    { key: 'neb', label: 'Nebulization', tab: 'nebulization', mod: 'NEBULIZATION', icon: Wind, color: 'cyan' },
+    { key: 'pos', label: 'New POS Sale', tab: 'pos', mod: 'POS', icon: ShoppingCart, color: 'emerald' },
+    { key: 'hist', label: 'Patient History', tab: 'patients', mod: 'PATIENTS', icon: History, color: 'amber' },
+    { key: 'udhaar', label: 'Udhaar Khata', tab: 'udhaar', mod: 'UDHAAR', icon: Wallet, color: 'orange' },
+    { key: 'exp', label: 'Expenses', tab: 'expenses', mod: 'EXPENSES', icon: Handshake, color: 'indigo' },
+    { key: 'staff', label: 'Staff Login', tab: 'owner', filter: 'OPEN_NEW_STAFF', ownerOnly: true, icon: UserPlus, color: 'slate' },
+  ].filter((s) => (s.ownerOnly ? isOwner : !s.mod || hasModuleAccess(user, s.mod)));
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
+      {/* FRONT-TOP 1-Click Multi-Color Quick Access Shortcuts (Mobile + Desktop Front Launcher!) */}
+      <div
+        className="surface rounded-2xl p-3.5 sm:p-4 shadow-sm"
+        data-testid="quick-access-front-launcher"
+        data-shortcut-mode={shortcutMode}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div className="flex items-center gap-2">
+            <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-600 to-teal-500 text-white inline-flex items-center justify-center shadow-sm">
+              <Zap className="w-4 h-4" />
+            </span>
+            <div>
+              <h2 className="text-xs sm:text-sm font-extrabold text-primary-c leading-tight">
+                1-Click Quick Access Shortcuts
+              </h2>
+              <p className="text-[10px] sm:text-[11px] text-muted-c leading-tight">
+                Instant access to all clinic &amp; pharmacy departments
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 surface-2 p-1 rounded-xl" role="group" aria-label="Shortcut Color Mode">
+            <Palette className="w-3.5 h-3.5 text-muted-c ml-1.5 mr-0.5 shrink-0" />
+            {SHORTCUT_MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => changeShortcutMode(m.id)}
+                className={`px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-bold transition-all ${
+                  shortcutMode === m.id
+                    ? 'btn-accent shadow-sm'
+                    : 'text-secondary-c hover:text-primary-c'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-2.5">
+          {quickShortcuts.map((s) => {
+            const pal = SHORTCUT_PALETTES[s.color];
+            const cardCls =
+              shortcutMode === 'vibrant'
+                ? pal.vibrant
+                : shortcutMode === 'pastel'
+                ? pal.pastel
+                : shortcutMode === 'neon'
+                ? pal.neon
+                : 'surface-2 text-primary-c border border-c hover:border-current';
+
+            const iconWrapCls =
+              shortcutMode === 'vibrant'
+                ? 'bg-white/20 text-white'
+                : shortcutMode === 'pastel'
+                ? pal.pastelIcon
+                : shortcutMode === 'neon'
+                ? pal.neonIcon
+                : pal.cleanIcon;
+
+            return (
+              <button
+                key={s.key}
+                type="button"
+                onClick={() => onNavigate(s.tab, s.filter)}
+                className={`rounded-xl px-2 py-2.5 sm:px-3 sm:py-3 flex flex-col items-center justify-center gap-1.5 text-center transition-all hover:scale-[1.02] active:scale-[0.98] ${cardCls}`}
+              >
+                <span className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl inline-flex items-center justify-center shrink-0 shadow-sm ${iconWrapCls}`}>
+                  <s.icon className="w-4 h-4 sm:w-5 sm:h-5" />
+                </span>
+                <span className="text-[11px] sm:text-xs font-extrabold leading-tight line-clamp-1">
+                  {s.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Main Owner & Partner Combined Hero Banner */}
       <div className="hero-banner rounded-2xl p-5 sm:p-6 shadow-md">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -438,55 +679,6 @@ export const DashboardView: React.FC<Props> = ({ user, modules, onNavigate, onOp
           </div>
           <div className="text-xs text-secondary-c mt-0.5">Returns / Adjustments</div>
         </button>
-      </div>
-
-      {/* Quick Access Shortcuts (Clinic + Pharmacy) */}
-      <div className="surface rounded-2xl p-4">
-        <div className="text-xs font-bold uppercase tracking-wider text-muted-c mb-3">
-          1-Click Quick Access Shortcuts
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
-          {hasModuleAccess(user, 'STOCK') && (
-            <button
-              type="button"
-              onClick={() => onNavigate('stock', 'OPEN_ADD')}
-              className="btn-accent rounded-xl p-3 flex flex-col items-center gap-1.5 shadow-sm"
-            >
-              <Plus className="w-5 h-5" />
-              <span className="text-xs font-bold">Add Medicine</span>
-            </button>
-          )}
-          {[
-            { label: 'OPD Visit', tab: 'opd', mod: 'OPD', icon: Stethoscope },
-            { label: 'Lab Tests', tab: 'lab', mod: 'LAB', icon: FlaskConical },
-            { label: 'Ultrasound', tab: 'ultrasound', mod: 'ULTRASOUND', icon: ScanLine },
-            { label: 'Surgery / OT', tab: 'operation', mod: 'OPERATION', icon: Scissors },
-            { label: 'Delivery (SVD)', tab: 'svd', mod: 'SVD', icon: Baby },
-            { label: 'New POS Sale', tab: 'pos', mod: 'POS', icon: ShoppingCart },
-          ]
-            .filter((s) => hasModuleAccess(user, s.mod))
-            .map((s) => (
-              <button
-                key={s.tab}
-                type="button"
-                onClick={() => onNavigate(s.tab)}
-                className="surface-2 rounded-xl p-3 flex flex-col items-center gap-1.5 hover:border-current transition-colors"
-              >
-                <s.icon className="w-5 h-5" style={{ color: 'var(--accent)' }} />
-                <span className="text-xs font-semibold text-primary-c">{s.label}</span>
-              </button>
-            ))}
-          {isOwner && (
-            <button
-              type="button"
-              onClick={() => onNavigate('owner', 'OPEN_NEW_STAFF')}
-              className="surface-2 rounded-xl p-3 flex flex-col items-center gap-1.5 border-dashed hover:border-current transition-colors"
-            >
-              <UserPlus className="w-5 h-5" style={{ color: 'var(--accent)' }} />
-              <span className="text-xs font-bold text-primary-c">Staff Login</span>
-            </button>
-          )}
-        </div>
       </div>
 
       {/* Recent Clinic Visits + 7-Day Trend + Top Medicines */}

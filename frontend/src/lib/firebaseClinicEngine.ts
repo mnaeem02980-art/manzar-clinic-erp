@@ -800,6 +800,30 @@ export async function handleFirebaseClinicAndPatientRoute(
     return { handled: true, data: { ok: true } };
   }
 
+  if (patPatchMatch && method === 'DELETE') {
+    h.assertRole(user, ['OWNER']);
+    const id = Number(patPatchMatch[1]);
+    const pats = await h.getAllDocs(db, 'patients');
+    const existing = pats.find((p) => Number(p.id) === id);
+    if (!existing) throw new Error('Patient not found.');
+    if (Number(existing.balance_due || 0) > 0) {
+      throw new Error(`Cannot archive ${existing.full_name} while Rs. ${existing.balance_due} Udhaar balance is still pending.`);
+    }
+    const wb = writeBatch(db);
+    wb.update(doc(db, 'patients', String(id)), { is_active: 0, updated_at: h.getPktIsoNow() });
+    const aud = h.buildAuditRecord({
+      user,
+      module: 'CORE',
+      action: 'PATIENT_SOFT_DELETE',
+      entityType: 'PATIENT',
+      entityId: id,
+      summary: `Archived patient profile ${existing.full_name} (${existing.patient_code})`,
+    });
+    wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
+    await h.commitFast(wb);
+    return { handled: true, data: { ok: true } };
+  }
+
   const patHistoryMatch = pathname.match(/^\/api\/core\/patients\/(\d+)\/history$/);
   if (patHistoryMatch && method === 'GET') {
     const id = Number(patHistoryMatch[1]);
@@ -1350,6 +1374,30 @@ export async function handleFirebaseClinicAndPatientRoute(
     return { handled: true, data: { ok: true } };
   }
 
+  if (patPatchMatch && method === 'DELETE') {
+    h.assertRole(user, ['OWNER']);
+    const id = Number(patPatchMatch[1]);
+    const pats = await h.getAllDocs(db, 'patients');
+    const existing = pats.find((p) => Number(p.id) === id);
+    if (!existing) throw new Error('Patient not found.');
+    if (Number(existing.balance_due || 0) > 0) {
+      throw new Error(`Cannot archive ${existing.full_name} while Rs. ${existing.balance_due} Udhaar balance is still pending.`);
+    }
+    const wb = writeBatch(db);
+    wb.update(doc(db, 'patients', String(id)), { is_active: 0, updated_at: h.getPktIsoNow() });
+    const aud = h.buildAuditRecord({
+      user,
+      module: 'CORE',
+      action: 'PATIENT_SOFT_DELETE',
+      entityType: 'PATIENT',
+      entityId: id,
+      summary: `Archived patient profile ${existing.full_name} (${existing.patient_code})`,
+    });
+    wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
+    await h.commitFast(wb);
+    return { handled: true, data: { ok: true } };
+  }
+
   const recRecoverMatch = pathname.match(/^\/api\/clinic\/records\/(\d+)\/recover$/);
   if (recRecoverMatch && method === 'POST') {
     h.assertRole(user, ['OWNER']);
@@ -1376,6 +1424,30 @@ export async function handleFirebaseClinicAndPatientRoute(
       entityType: 'CLINIC_RECORD',
       entityId: id,
       summary: `Recovered ${existing.department} record ${existing.record_no}`,
+    });
+    wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
+    await h.commitFast(wb);
+    return { handled: true, data: { ok: true } };
+  }
+
+  if (patPatchMatch && method === 'DELETE') {
+    h.assertRole(user, ['OWNER']);
+    const id = Number(patPatchMatch[1]);
+    const pats = await h.getAllDocs(db, 'patients');
+    const existing = pats.find((p) => Number(p.id) === id);
+    if (!existing) throw new Error('Patient not found.');
+    if (Number(existing.balance_due || 0) > 0) {
+      throw new Error(`Cannot archive ${existing.full_name} while Rs. ${existing.balance_due} Udhaar balance is still pending.`);
+    }
+    const wb = writeBatch(db);
+    wb.update(doc(db, 'patients', String(id)), { is_active: 0, updated_at: h.getPktIsoNow() });
+    const aud = h.buildAuditRecord({
+      user,
+      module: 'CORE',
+      action: 'PATIENT_SOFT_DELETE',
+      entityType: 'PATIENT',
+      entityId: id,
+      summary: `Archived patient profile ${existing.full_name} (${existing.patient_code})`,
     });
     wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
     await h.commitFast(wb);
@@ -1450,6 +1522,43 @@ export async function handleFirebaseClinicAndPatientRoute(
   }
 
   const expDelMatch = pathname.match(/^\/api\/clinic\/expenses\/(\d+)$/);
+  if (expDelMatch && method === 'PATCH') {
+    h.assertRole(user, ['OWNER', 'PARTNER']);
+    const id = Number(expDelMatch[1]);
+    const allExp = await h.getAllDocs(db, 'clinic_expenses');
+    const ex = allExp.find((e) => Number(e.id) === id);
+    if (!ex || ex.is_deleted) throw new Error('Expense not found.');
+    const nextDept = body.department !== undefined ? String(body.department).toUpperCase() : ex.department;
+    if (!(VALID_EXPENSE_DEPTS as readonly string[]).includes(nextDept)) throw new Error('Invalid expense department.');
+    const nextAmt = body.amount !== undefined ? h.roundMoney(Number(body.amount)) : Number(ex.amount);
+    if (!nextAmt || nextAmt <= 0) throw new Error('Positive expense amount is required.');
+    const updates = {
+      expense_date: body.expenseDate ? String(body.expenseDate).slice(0, 10) : ex.expense_date,
+      department: nextDept,
+      category: body.category !== undefined ? String(body.category).trim() : ex.category,
+      description: body.description !== undefined ? String(body.description).trim() : ex.description,
+      amount: nextAmt,
+      paid_to: body.paidTo !== undefined ? String(body.paidTo).trim() : ex.paid_to,
+      payment_method: body.paymentMethod !== undefined ? String(body.paymentMethod).toUpperCase() : ex.payment_method,
+      notes: body.notes !== undefined ? String(body.notes).trim() : ex.notes,
+    };
+    const wb = writeBatch(db);
+    wb.update(doc(db, 'clinic_expenses', String(id)), updates);
+    const aud = h.buildAuditRecord({
+      user,
+      module: 'EXPENSES',
+      action: 'EXPENSE_UPDATE',
+      entityType: 'EXPENSE',
+      entityId: id,
+      summary: `Updated expense #${id}: ${updates.description} (Rs. ${ex.amount} -> Rs. ${updates.amount})`,
+      before: { department: ex.department, description: ex.description, amount: ex.amount },
+      after: updates,
+    });
+    wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
+    await h.commitFast(wb);
+    return { handled: true, data: { ok: true } };
+  }
+
   if (expDelMatch && method === 'DELETE') {
     h.assertRole(user, ['OWNER']);
     const id = Number(expDelMatch[1]);
@@ -1465,6 +1574,30 @@ export async function handleFirebaseClinicAndPatientRoute(
       entityType: 'EXPENSE',
       entityId: id,
       summary: `Soft-deleted expense #${id}: ${ex.description} (Rs. ${ex.amount})`,
+    });
+    wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
+    await h.commitFast(wb);
+    return { handled: true, data: { ok: true } };
+  }
+
+  if (patPatchMatch && method === 'DELETE') {
+    h.assertRole(user, ['OWNER']);
+    const id = Number(patPatchMatch[1]);
+    const pats = await h.getAllDocs(db, 'patients');
+    const existing = pats.find((p) => Number(p.id) === id);
+    if (!existing) throw new Error('Patient not found.');
+    if (Number(existing.balance_due || 0) > 0) {
+      throw new Error(`Cannot archive ${existing.full_name} while Rs. ${existing.balance_due} Udhaar balance is still pending.`);
+    }
+    const wb = writeBatch(db);
+    wb.update(doc(db, 'patients', String(id)), { is_active: 0, updated_at: h.getPktIsoNow() });
+    const aud = h.buildAuditRecord({
+      user,
+      module: 'CORE',
+      action: 'PATIENT_SOFT_DELETE',
+      entityType: 'PATIENT',
+      entityId: id,
+      summary: `Archived patient profile ${existing.full_name} (${existing.patient_code})`,
     });
     wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
     await h.commitFast(wb);

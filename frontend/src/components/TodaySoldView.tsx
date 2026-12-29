@@ -11,6 +11,8 @@ import {
   RefreshCw,
   Edit3,
   UserCheck,
+  Eye,
+  X,
 } from 'lucide-react';
 import { apiRequest, triggerDownload, fmtRs, type AuthUser } from '../lib/api';
 import { usePrintStudio } from '../lib/printContext';
@@ -27,6 +29,7 @@ export const TodaySoldView: React.FC<Props> = ({ user }) => {
   const [invoices, setInvoices] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'medicines' | 'invoices'>('medicines');
+  const [viewInvoice, setViewInvoice] = useState<any>(null);
   const [returnModal, setReturnModal] = useState<any>(null);
   const [returnReason, setReturnReason] = useState('');
   const [returnQtyMap, setReturnQtyMap] = useState<Record<number, number>>({});
@@ -99,6 +102,15 @@ export const TodaySoldView: React.FC<Props> = ({ user }) => {
   useEffect(() => {
     load();
   }, []);
+
+  const openInvoiceView = async (invId: number) => {
+    try {
+      const detail = await apiRequest(`/api/pharmacy/sales/${invId}`);
+      setViewInvoice(detail);
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
 
   const openInvoiceReturn = async (invId: number) => {
     try {
@@ -539,7 +551,7 @@ export const TodaySoldView: React.FC<Props> = ({ user }) => {
                   <th className="py-3 px-3">Sold By (Staff)</th>
                   <th className="py-3 px-3">Status</th>
                   <th className="py-3 px-3 text-right">Net Total</th>
-                  <th className="py-3 px-4 text-right">Print / Return</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -571,6 +583,15 @@ export const TodaySoldView: React.FC<Props> = ({ user }) => {
                     <td className="py-3 px-3 text-right font-bold">{fmtRs(inv.net_total)}</td>
                     <td className="py-3 px-4 text-right">
                       <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openInvoiceView(inv.id)}
+                          className="surface-2 px-2 py-1 rounded-lg font-bold text-primary-c inline-flex items-center gap-1"
+                          title="View Full Invoice Details"
+                          aria-label={`View invoice ${inv.invoice_no}`}
+                        >
+                          <Eye className="w-3 h-3" style={{ color: 'var(--accent)' }} /> View
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleEditPrintInvoice(inv.id)}
@@ -610,6 +631,158 @@ export const TodaySoldView: React.FC<Props> = ({ user }) => {
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Full Invoice View Modal (Eye Icon) */}
+      {viewInvoice && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
+          <div className="surface rounded-3xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden text-xs">
+            <div className="flex items-center justify-between gap-2 px-5 py-4 border-b border-c shrink-0">
+              <div>
+                <h3 className="text-base font-extrabold text-primary-c flex items-center gap-2">
+                  <Eye className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+                  Invoice Details — {viewInvoice.invoice.invoice_no}
+                </h3>
+                <div className="text-[11px] text-muted-c mt-0.5">
+                  {String(viewInvoice.invoice.created_at || '').replace('T', ' ').slice(0, 19)} · Sold By:{' '}
+                  <strong className="text-primary-c">{viewInvoice.invoice.staff_name}</strong>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewInvoice(null)}
+                className="p-1.5 rounded-lg surface-2 text-muted-c hover:text-primary-c"
+                aria-label="Close invoice preview"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto px-5 py-4 space-y-3 flex-1">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="surface-2 rounded-xl p-2.5">
+                  <div className="text-[10px] text-muted-c">Customer</div>
+                  <div className="font-bold text-primary-c mt-0.5">{viewInvoice.invoice.customer_name}</div>
+                  {viewInvoice.invoice.customer_phone && (
+                    <div className="text-[10px] text-muted-c">{viewInvoice.invoice.customer_phone}</div>
+                  )}
+                </div>
+                <div className="surface-2 rounded-xl p-2.5">
+                  <div className="text-[10px] text-muted-c">Status / Method</div>
+                  <div className="font-bold text-primary-c mt-0.5">
+                    {viewInvoice.invoice.payment_status} ({viewInvoice.invoice.payment_method})
+                  </div>
+                </div>
+                <div className="surface-2 rounded-xl p-2.5">
+                  <div className="text-[10px] text-muted-c">Paid / Udhaar Due</div>
+                  <div className="font-bold text-emerald-600 mt-0.5">
+                    {fmtRs(viewInvoice.invoice.paid_amount)} /{' '}
+                    <span className={viewInvoice.invoice.due_amount > 0 ? 'text-rose-600' : 'text-muted-c'}>
+                      {fmtRs(viewInvoice.invoice.due_amount)}
+                    </span>
+                  </div>
+                </div>
+                <div className="surface-2 rounded-xl p-2.5">
+                  <div className="text-[10px] text-muted-c">Net Total</div>
+                  <div className="font-extrabold mt-0.5" style={{ color: 'var(--accent)' }}>
+                    {fmtRs(viewInvoice.invoice.net_total)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="surface-2 rounded-xl overflow-x-auto">
+                <table className="w-full text-[11px]">
+                  <thead>
+                    <tr className="border-b border-c text-muted-c text-left">
+                      <th className="py-2 px-3">Medicine</th>
+                      <th className="py-2 px-2">Batch / Expiry</th>
+                      <th className="py-2 px-2 text-right">Qty</th>
+                      <th className="py-2 px-2 text-right">Rate</th>
+                      <th className="py-2 px-3 text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(viewInvoice.items || []).map((it: any) => (
+                      <tr key={it.id} className="border-b border-c last:border-0">
+                        <td className="py-2 px-3 font-bold text-primary-c">
+                          {it.medicine_name}
+                          {it.returned_qty_base > 0 && (
+                            <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700">
+                              Returned: {it.returned_qty_base}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 px-2 font-mono text-secondary-c">
+                          {it.batch_no} ({it.expiry_date})
+                        </td>
+                        <td className="py-2 px-2 text-right font-semibold">
+                          {it.qty_input} {it.sell_unit}
+                        </td>
+                        <td className="py-2 px-2 text-right">{fmtRs(it.unit_sale_price)}</td>
+                        <td className="py-2 px-3 text-right font-bold">{fmtRs(it.line_total)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="surface-2 rounded-xl p-3 space-y-1 text-[11px]">
+                <div className="flex justify-between">
+                  <span className="text-muted-c">Subtotal</span>
+                  <span className="font-semibold text-primary-c">{fmtRs(viewInvoice.invoice.subtotal)}</span>
+                </div>
+                {viewInvoice.invoice.discount_amount > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-c">Discount ({viewInvoice.invoice.discount_pct}%)</span>
+                    <span className="font-semibold text-amber-600">-{fmtRs(viewInvoice.invoice.discount_amount)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between border-t border-c pt-1.5 text-xs font-extrabold">
+                  <span className="text-primary-c">NET PAYABLE</span>
+                  <span style={{ color: 'var(--accent)' }}>{fmtRs(viewInvoice.invoice.net_total)}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-t border-c shrink-0">
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = viewInvoice.invoice.id;
+                    setViewInvoice(null);
+                    handleEditPrintInvoice(id);
+                  }}
+                  className="btn-accent px-3 py-1.5 rounded-xl font-bold inline-flex items-center gap-1"
+                >
+                  <Edit3 className="w-3.5 h-3.5" /> Edit &amp; Print
+                </button>
+                {viewInvoice.invoice.payment_status !== 'CANCELLED' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const d = viewInvoice;
+                      setViewInvoice(null);
+                      setReturnModal(d);
+                      setReturnReason('');
+                      setReturnQtyMap({});
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-700 font-bold inline-flex items-center gap-1"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" /> Return / Cancel
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewInvoice(null)}
+                className="surface-2 px-4 py-1.5 rounded-xl font-bold text-primary-c"
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}
