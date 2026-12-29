@@ -60,30 +60,32 @@ export const StockView: React.FC<Props> = ({
     dosageForm: 'Tablet',
     category: 'MEDICINE',
     companyId: '',
+    companyMode: 'LIST' as 'LIST' | 'MANUAL',
+    manualCompanyName: '',
     baseUnit: 'Tablet',
     stripUnit: 'Strip',
     boxUnit: 'Box',
-    unitsPerStrip: 10,
-    stripsPerBox: 10,
-    minStockLevel: 30,
+    unitsPerStrip: '10',
+    stripsPerBox: '10',
+    minStockLevel: '30',
     rackNo: '',
     isControlled: false,
     isFridgeItem: false,
     entryDate: new Date().toISOString().slice(0, 10),
     batchNo: '',
     expiryDate: '2028-06-30',
-    qtyBase: 100,
-    purchasePriceBase: 10,
-    salePriceBase: 15,
+    qtyBase: '',
+    purchasePriceBase: '',
+    salePriceBase: '',
   });
 
   const [addBatchMed, setAddBatchMed] = useState<any>(null);
   const [newBatch, setNewBatch] = useState({
     batchNo: '',
     expiryDate: '2028-06-30',
-    qtyBase: 50,
-    purchasePriceBase: 10,
-    salePriceBase: 15,
+    qtyBase: '',
+    purchasePriceBase: '',
+    salePriceBase: '',
   });
 
   const [priceBatch, setPriceBatch] = useState<any>(null);
@@ -179,51 +181,88 @@ export const StockView: React.FC<Props> = ({
     setSimilarMeds(hits);
   };
 
+  // Helper: either use selected company OR automatically create/match manually typed company!
+  const resolveCompanyId = async (mode: 'LIST' | 'MANUAL', selectedId: string, manualName: string): Promise<number> => {
+    if (mode === 'MANUAL' || selectedId === '__MANUAL__') {
+      const clean = manualName.trim();
+      if (!clean) {
+        throw new Error('Please type a Company (Manufacturer) name.');
+      }
+      const existing = companies.find((c) => String(c.name || '').trim().toLowerCase() === clean.toLowerCase());
+      if (existing) return Number(existing.id);
+      const created = await apiRequest('/api/pharmacy/companies', {
+        method: 'POST',
+        body: { name: clean, shortCode: clean.replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase() || 'CMP' },
+      });
+      setCompanies((prev) => [...prev, { id: created.id, name: created.name || clean }].sort((a, b) => a.name.localeCompare(b.name)));
+      return Number(created.id);
+    }
+    return Number(selectedId || companies[0]?.id || 0);
+  };
+
   const handleAddMedicine = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setModalError('');
-    const resolvedCompanyId = Number(newMed.companyId || companies[0]?.id || 0);
     if (!newMed.name.trim()) {
       setModalError('Medicine name is required.');
       return;
     }
-    if (!resolvedCompanyId) {
-      setModalError('Please select a Company (Manufacturer).');
-      return;
-    }
     setSaving(true);
     try {
-      const hasStockOrPrice =
-        newMed.batchNo.trim() !== '' || Number(newMed.qtyBase) > 0 || Number(newMed.salePriceBase) > 0;
+      const resolvedCompanyId = await resolveCompanyId(newMed.companyMode, newMed.companyId, newMed.manualCompanyName);
+      if (!resolvedCompanyId) {
+        setModalError('Please select or type a Company (Manufacturer).');
+        setSaving(false);
+        return;
+      }
+      const qtyNum = Number(newMed.qtyBase) || 0;
+      const buyNum = Number(newMed.purchasePriceBase) || 0;
+      const saleNum = Number(newMed.salePriceBase) || 0;
+      const hasStockOrPrice = newMed.batchNo.trim() !== '' || qtyNum > 0 || saleNum > 0 || buyNum > 0;
       const res = await apiRequest('/api/pharmacy/medicines', {
         method: 'POST',
         body: {
           ...newMed,
           companyId: resolvedCompanyId,
+          unitsPerStrip: Math.max(1, Number(newMed.unitsPerStrip) || 1),
+          stripsPerBox: Math.max(1, Number(newMed.stripsPerBox) || 1),
+          minStockLevel: Math.max(0, Number(newMed.minStockLevel) || 0),
           initialBatch: hasStockOrPrice
             ? {
                 batchNo: newMed.batchNo.trim(),
                 expiryDate: newMed.expiryDate,
-                qtyBase: Number(newMed.qtyBase) || 0,
-                purchasePriceBase: Number(newMed.purchasePriceBase) || 0,
-                salePriceBase: Number(newMed.salePriceBase) || 0,
+                qtyBase: qtyNum,
+                purchasePriceBase: buyNum,
+                salePriceBase: saleNum,
               }
             : undefined,
         },
       });
       const addedName = newMed.name.trim();
-      const addedQty = Number(newMed.qtyBase) || 0;
       setShowAddMed(false);
       setModalError('');
       setFilter('ALL');
       setSearch('');
       setNotice(
         `Medicine "${addedName}" added & auto-sorted A–Z${
-          res.batchNo ? ` (Batch ${res.batchNo}, Qty: ${addedQty} ${newMed.baseUnit})` : ''
+          res.batchNo ? ` (Batch ${res.batchNo}, Qty: ${qtyNum} ${newMed.baseUnit})` : ''
         } — ready in Stock & POS!`
       );
-      setNewMed((p) => ({ ...p, name: '', genericName: '', strength: '', rackNo: '', batchNo: '' }));
+      setNewMed((p) => ({
+        ...p,
+        name: '',
+        genericName: '',
+        strength: '',
+        rackNo: '',
+        batchNo: '',
+        qtyBase: '',
+        purchasePriceBase: '',
+        salePriceBase: '',
+        companyMode: 'LIST',
+        manualCompanyName: '',
+        companyId: String(resolvedCompanyId),
+      }));
       setSimilarMeds([]);
       await load('ALL', sort, '');
     } catch (err: any) {
@@ -242,10 +281,17 @@ export const StockView: React.FC<Props> = ({
     try {
       await apiRequest(`/api/pharmacy/medicines/${addBatchMed.id}/batches`, {
         method: 'POST',
-        body: newBatch,
+        body: {
+          batchNo: newBatch.batchNo,
+          expiryDate: newBatch.expiryDate,
+          qtyBase: Number(newBatch.qtyBase) || 0,
+          purchasePriceBase: Number(newBatch.purchasePriceBase) || 0,
+          salePriceBase: Number(newBatch.salePriceBase) || 0,
+        },
       });
       setNotice(`Added batch ${newBatch.batchNo} under ${addBatchMed.name} (no duplicate medicine).`);
       setAddBatchMed(null);
+      setNewBatch({ batchNo: '', expiryDate: '2028-06-30', qtyBase: '', purchasePriceBase: '', salePriceBase: '' });
       await load();
     } catch (err: any) {
       setModalError(err.message || 'Failed to add batch.');
@@ -390,12 +436,14 @@ export const StockView: React.FC<Props> = ({
       dosageForm: m.dosage_form || 'Tablet',
       category: m.category || 'MEDICINE',
       companyId: String(m.company_id || companies[0]?.id || ''),
+      companyMode: 'LIST' as 'LIST' | 'MANUAL',
+      manualCompanyName: '',
       baseUnit: m.base_unit || 'Tablet',
       stripUnit: m.strip_unit || 'Strip',
       boxUnit: m.box_unit || 'Box',
-      unitsPerStrip: m.units_per_strip || 10,
-      stripsPerBox: m.strips_per_box || 10,
-      minStockLevel: m.min_stock_level ?? 20,
+      unitsPerStrip: String(m.units_per_strip || 10),
+      stripsPerBox: String(m.strips_per_box || 10),
+      minStockLevel: String(m.min_stock_level ?? 20),
       rackNo: m.rack_no || '',
       barcode: m.barcode || '',
       isControlled: Boolean(m.is_controlled),
@@ -409,11 +457,19 @@ export const StockView: React.FC<Props> = ({
     setModalError('');
     setSaving(true);
     try {
+      const resolvedCompanyId = await resolveCompanyId(
+        editMed.companyMode || 'LIST',
+        String(editMed.companyId || ''),
+        String(editMed.manualCompanyName || '')
+      );
       await apiRequest(`/api/pharmacy/medicines/${editMed.id}`, {
         method: 'PATCH',
         body: {
           ...editMed,
-          companyId: Number(editMed.companyId),
+          companyId: resolvedCompanyId,
+          unitsPerStrip: Math.max(1, Number(editMed.unitsPerStrip) || 1),
+          stripsPerBox: Math.max(1, Number(editMed.stripsPerBox) || 1),
+          minStockLevel: Math.max(0, Number(editMed.minStockLevel) || 0),
         },
       });
       setNotice(`Medicine "${editMed.name}" updated & audit logged.`);
@@ -906,9 +962,9 @@ export const StockView: React.FC<Props> = ({
                           setNewBatch({
                             batchNo: '',
                             expiryDate: '2028-06-30',
-                            qtyBase: 50,
-                            purchasePriceBase: m.purchase_price_base || 0,
-                            salePriceBase: m.sale_price_base || 10,
+                            qtyBase: '',
+                            purchasePriceBase: m.purchase_price_base ? String(m.purchase_price_base) : '',
+                            salePriceBase: m.sale_price_base ? String(m.sale_price_base) : '',
                           });
                         }}
                         className="surface-2 px-2.5 py-1.5 rounded-xl font-semibold text-primary-c"
@@ -1134,9 +1190,9 @@ export const StockView: React.FC<Props> = ({
                                     setNewBatch({
                                       batchNo: '',
                                       expiryDate: '2028-06-30',
-                                      qtyBase: 50,
-                                      purchasePriceBase: m.purchase_price_base || 0,
-                                      salePriceBase: m.sale_price_base || 10,
+                                      qtyBase: '',
+                                      purchasePriceBase: m.purchase_price_base ? String(m.purchase_price_base) : '',
+                                      salePriceBase: m.sale_price_base ? String(m.sale_price_base) : '',
                                     });
                                   }}
                                   className="surface-2 px-1.5 py-1 rounded-lg text-[11px] font-semibold text-primary-c"
@@ -1326,17 +1382,60 @@ export const StockView: React.FC<Props> = ({
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold mb-1">Company (Manufacturer) *</label>
-                  <select
-                    required
-                    value={newMed.companyId}
-                    onChange={(e) => setNewMed((p) => ({ ...p, companyId: e.target.value }))}
-                    className="input-field"
-                  >
-                    {companies.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </select>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-semibold">Company (Manufacturer) *</label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNewMed((p) => ({
+                          ...p,
+                          companyMode: p.companyMode === 'MANUAL' ? 'LIST' : 'MANUAL',
+                          manualCompanyName: '',
+                        }))
+                      }
+                      className="text-[11px] font-bold accent-text hover:underline"
+                    >
+                      {newMed.companyMode === 'MANUAL' ? '← Pick From List' : '+ Type Manual'}
+                    </button>
+                  </div>
+                  {newMed.companyMode === 'MANUAL' ? (
+                    <>
+                      <input
+                        required
+                        list="pharma-companies-datalist"
+                        value={newMed.manualCompanyName}
+                        onChange={(e) => setNewMed((p) => ({ ...p, manualCompanyName: e.target.value }))}
+                        placeholder="Type any company (e.g. Bosch, Pfizer, Highnoon)..."
+                        aria-label="Manual Company Name"
+                        className="input-field"
+                        autoFocus
+                      />
+                      <datalist id="pharma-companies-datalist">
+                        {companies.map((c) => (
+                          <option key={c.id} value={c.name} />
+                        ))}
+                      </datalist>
+                    </>
+                  ) : (
+                    <select
+                      required
+                      value={newMed.companyId}
+                      onChange={(e) => {
+                        if (e.target.value === '__MANUAL__') {
+                          setNewMed((p) => ({ ...p, companyMode: 'MANUAL', manualCompanyName: '' }));
+                        } else {
+                          setNewMed((p) => ({ ...p, companyId: e.target.value }));
+                        }
+                      }}
+                      className="input-field"
+                      aria-label="Company Manufacturer"
+                    >
+                      <option value="__MANUAL__">+ Type New Company Manually...</option>
+                      {companies.map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </select>
+                  )}
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Category &amp; Dosage Form</label>
@@ -1355,13 +1454,13 @@ export const StockView: React.FC<Props> = ({
                       onChange={(e) => {
                         const form = e.target.value;
                         if (form === 'Syrup') {
-                          setNewMed((p) => ({ ...p, dosageForm: form, baseUnit: 'Bottle', stripUnit: 'Bottle', boxUnit: 'Carton', unitsPerStrip: 1, stripsPerBox: 12 }));
+                          setNewMed((p) => ({ ...p, dosageForm: form, baseUnit: 'Bottle', stripUnit: 'Bottle', boxUnit: 'Carton', unitsPerStrip: '1', stripsPerBox: '12' }));
                         } else if (form === 'Injection') {
-                          setNewMed((p) => ({ ...p, dosageForm: form, baseUnit: 'Vial', stripUnit: 'Vial', boxUnit: 'Box', unitsPerStrip: 1, stripsPerBox: 10 }));
+                          setNewMed((p) => ({ ...p, dosageForm: form, baseUnit: 'Vial', stripUnit: 'Vial', boxUnit: 'Box', unitsPerStrip: '1', stripsPerBox: '10' }));
                         } else if (form === 'Piece') {
-                          setNewMed((p) => ({ ...p, dosageForm: form, baseUnit: 'Piece', stripUnit: 'Pack', boxUnit: 'Box', unitsPerStrip: 1, stripsPerBox: 50 }));
+                          setNewMed((p) => ({ ...p, dosageForm: form, baseUnit: 'Piece', stripUnit: 'Pack', boxUnit: 'Box', unitsPerStrip: '1', stripsPerBox: '50' }));
                         } else {
-                          setNewMed((p) => ({ ...p, dosageForm: form, baseUnit: form, stripUnit: 'Strip', boxUnit: 'Box', unitsPerStrip: 10, stripsPerBox: 10 }));
+                          setNewMed((p) => ({ ...p, dosageForm: form, baseUnit: form, stripUnit: 'Strip', boxUnit: 'Box', unitsPerStrip: '10', stripsPerBox: '10' }));
                         }
                       }}
                       className="input-field"
@@ -1385,9 +1484,11 @@ export const StockView: React.FC<Props> = ({
                     />
                     <input
                       type="number"
+                      inputMode="numeric"
                       min={0}
                       value={newMed.minStockLevel}
-                      onChange={(e) => setNewMed((p) => ({ ...p, minStockLevel: Number(e.target.value) }))}
+                      onChange={(e) => setNewMed((p) => ({ ...p, minStockLevel: e.target.value }))}
+                      placeholder="Min alert (e.g. 30)"
                       className="input-field"
                       title="Minimum Stock Alert Level"
                     />
@@ -1405,16 +1506,20 @@ export const StockView: React.FC<Props> = ({
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="number"
+                      inputMode="numeric"
                       min={1}
                       value={newMed.unitsPerStrip}
-                      onChange={(e) => setNewMed((p) => ({ ...p, unitsPerStrip: Number(e.target.value) }))}
+                      onChange={(e) => setNewMed((p) => ({ ...p, unitsPerStrip: e.target.value }))}
+                      placeholder="e.g. 10"
                       className="input-field"
                     />
                     <input
                       type="number"
+                      inputMode="numeric"
                       min={1}
                       value={newMed.stripsPerBox}
-                      onChange={(e) => setNewMed((p) => ({ ...p, stripsPerBox: Number(e.target.value) }))}
+                      onChange={(e) => setNewMed((p) => ({ ...p, stripsPerBox: e.target.value }))}
+                      placeholder="e.g. 10"
                       className="input-field"
                     />
                   </div>
@@ -1479,10 +1584,12 @@ export const StockView: React.FC<Props> = ({
                   <label className="block text-[10px] text-muted-c mb-0.5">Qty ({newMed.baseUnit})</label>
                   <input
                     type="number"
+                    inputMode="numeric"
                     min={0}
                     value={newMed.qtyBase}
-                    onChange={(e) => setNewMed((p) => ({ ...p, qtyBase: Number(e.target.value) }))}
-                    placeholder="Qty"
+                    onChange={(e) => setNewMed((p) => ({ ...p, qtyBase: e.target.value }))}
+                    placeholder="Enter Qty"
+                    aria-label="Opening Stock Quantity"
                     className="input-field"
                   />
                 </div>
@@ -1490,11 +1597,13 @@ export const StockView: React.FC<Props> = ({
                   <label className="block text-[10px] text-muted-c mb-0.5">Buy Price/{newMed.baseUnit}</label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min={0}
                     step="0.01"
                     value={newMed.purchasePriceBase}
-                    onChange={(e) => setNewMed((p) => ({ ...p, purchasePriceBase: Number(e.target.value) }))}
-                    placeholder="Buy"
+                    onChange={(e) => setNewMed((p) => ({ ...p, purchasePriceBase: e.target.value }))}
+                    placeholder="Enter Buy Price"
+                    aria-label="Buy Price Per Unit"
                     className="input-field"
                   />
                 </div>
@@ -1502,11 +1611,13 @@ export const StockView: React.FC<Props> = ({
                   <label className="block text-[10px] text-muted-c mb-0.5">Sale Price/{newMed.baseUnit}</label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min={0}
                     step="0.01"
                     value={newMed.salePriceBase}
-                    onChange={(e) => setNewMed((p) => ({ ...p, salePriceBase: Number(e.target.value) }))}
-                    placeholder="Sale"
+                    onChange={(e) => setNewMed((p) => ({ ...p, salePriceBase: e.target.value }))}
+                    placeholder="Enter Sale Price"
+                    aria-label="Sale Price Per Unit"
                     className="input-field"
                   />
                 </div>
@@ -1554,9 +1665,12 @@ export const StockView: React.FC<Props> = ({
                 <label className="block mb-1 text-muted-c">Qty ({addBatchMed.base_unit})</label>
                 <input
                   type="number"
+                  inputMode="numeric"
+                  required
                   min={0}
                   value={newBatch.qtyBase}
-                  onChange={(e) => setNewBatch((p) => ({ ...p, qtyBase: Number(e.target.value) }))}
+                  onChange={(e) => setNewBatch((p) => ({ ...p, qtyBase: e.target.value }))}
+                  placeholder="Enter Qty"
                   className="input-field"
                 />
               </div>
@@ -1564,9 +1678,12 @@ export const StockView: React.FC<Props> = ({
                 <label className="block mb-1 text-muted-c">Buy / Base</label>
                 <input
                   type="number"
+                  inputMode="decimal"
+                  min={0}
                   step="0.01"
                   value={newBatch.purchasePriceBase}
-                  onChange={(e) => setNewBatch((p) => ({ ...p, purchasePriceBase: Number(e.target.value) }))}
+                  onChange={(e) => setNewBatch((p) => ({ ...p, purchasePriceBase: e.target.value }))}
+                  placeholder="Buy Rs."
                   className="input-field"
                 />
               </div>
@@ -1574,9 +1691,13 @@ export const StockView: React.FC<Props> = ({
                 <label className="block mb-1 text-muted-c">Sale / Base</label>
                 <input
                   type="number"
+                  inputMode="decimal"
+                  required
+                  min={0}
                   step="0.01"
                   value={newBatch.salePriceBase}
-                  onChange={(e) => setNewBatch((p) => ({ ...p, salePriceBase: Number(e.target.value) }))}
+                  onChange={(e) => setNewBatch((p) => ({ ...p, salePriceBase: e.target.value }))}
+                  placeholder="Sale Rs."
                   className="input-field"
                 />
               </div>
@@ -1815,17 +1936,50 @@ export const StockView: React.FC<Props> = ({
                 />
               </div>
               <div>
-                <label className="block font-semibold mb-1">Company (Manufacturer) *</label>
-                <select
-                  required
-                  value={editMed.companyId}
-                  onChange={(e) => setEditMed((p: any) => ({ ...p, companyId: e.target.value }))}
-                  className="input-field"
-                >
-                  {companies.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-semibold">Company (Manufacturer) *</label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditMed((p: any) => ({
+                        ...p,
+                        companyMode: p.companyMode === 'MANUAL' ? 'LIST' : 'MANUAL',
+                        manualCompanyName: '',
+                      }))
+                    }
+                    className="text-[11px] font-bold accent-text hover:underline"
+                  >
+                    {editMed.companyMode === 'MANUAL' ? '← Pick From List' : '+ Type Manual'}
+                  </button>
+                </div>
+                {editMed.companyMode === 'MANUAL' ? (
+                  <input
+                    required
+                    value={editMed.manualCompanyName || ''}
+                    onChange={(e) => setEditMed((p: any) => ({ ...p, manualCompanyName: e.target.value }))}
+                    placeholder="Type new company name..."
+                    className="input-field"
+                    autoFocus
+                  />
+                ) : (
+                  <select
+                    required
+                    value={editMed.companyId}
+                    onChange={(e) => {
+                      if (e.target.value === '__MANUAL__') {
+                        setEditMed((p: any) => ({ ...p, companyMode: 'MANUAL', manualCompanyName: '' }));
+                      } else {
+                        setEditMed((p: any) => ({ ...p, companyId: e.target.value }));
+                      }
+                    }}
+                    className="input-field"
+                  >
+                    <option value="__MANUAL__">+ Type New Company Manually...</option>
+                    {companies.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                )}
               </div>
               <div>
                 <label className="block font-semibold mb-1">Category &amp; Dosage Form</label>
@@ -1857,9 +2011,11 @@ export const StockView: React.FC<Props> = ({
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="number"
+                    inputMode="numeric"
                     min={0}
                     value={editMed.minStockLevel}
-                    onChange={(e) => setEditMed((p: any) => ({ ...p, minStockLevel: Number(e.target.value) }))}
+                    onChange={(e) => setEditMed((p: any) => ({ ...p, minStockLevel: e.target.value }))}
+                    placeholder="e.g. 20"
                     className="input-field"
                   />
                   <input
@@ -1875,16 +2031,20 @@ export const StockView: React.FC<Props> = ({
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="number"
+                    inputMode="numeric"
                     min={1}
                     value={editMed.unitsPerStrip}
-                    onChange={(e) => setEditMed((p: any) => ({ ...p, unitsPerStrip: Number(e.target.value) }))}
+                    onChange={(e) => setEditMed((p: any) => ({ ...p, unitsPerStrip: e.target.value }))}
+                    placeholder="e.g. 10"
                     className="input-field"
                   />
                   <input
                     type="number"
+                    inputMode="numeric"
                     min={1}
                     value={editMed.stripsPerBox}
-                    onChange={(e) => setEditMed((p: any) => ({ ...p, stripsPerBox: Number(e.target.value) }))}
+                    onChange={(e) => setEditMed((p: any) => ({ ...p, stripsPerBox: e.target.value }))}
+                    placeholder="e.g. 10"
                     className="input-field"
                   />
                 </div>

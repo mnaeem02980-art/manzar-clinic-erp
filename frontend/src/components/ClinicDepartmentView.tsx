@@ -1195,10 +1195,11 @@ export const ClinicDepartmentView: React.FC<Props> = ({ user, department, onOpen
                         />
                         <input
                           type="number"
-                          value={t.charge}
+                          inputMode="numeric"
+                          value={t.charge === 0 ? '' : t.charge}
                           onChange={(e) => {
                             const next = [...labTests];
-                            next[idx] = { ...t, charge: Number(e.target.value) || 0 };
+                            next[idx] = { ...t, charge: e.target.value === '' ? 0 : Number(e.target.value) || 0 };
                             syncLabTotal(next);
                           }}
                           className="input-c sm:col-span-2 px-2 py-1.5 rounded-lg font-bold"

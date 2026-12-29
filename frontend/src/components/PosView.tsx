@@ -604,12 +604,18 @@ export const PosView: React.FC<Props> = ({ user, onNavigate }) => {
                           </button>
                           <input
                             type="number"
+                            inputMode="numeric"
                             min={1}
-                            value={item.qtyInput}
+                            value={item.qtyInput === 0 ? '' : item.qtyInput}
                             onChange={(e) => {
-                              const v = Math.max(1, Number(e.target.value) || 1);
+                              const raw = e.target.value;
+                              const v = raw === '' ? 0 : Math.max(0, Number(raw) || 0);
                               setCart((prev) => prev.map((c, i) => (i === idx ? { ...c, qtyInput: v } : c)));
                             }}
+                            onBlur={() => {
+                              setCart((prev) => prev.map((c, i) => (i === idx ? { ...c, qtyInput: Math.max(1, c.qtyInput || 1) } : c)));
+                            }}
+                            placeholder="1"
                             className="input-field py-1 px-1.5 text-center text-xs w-14"
                             aria-label={`Quantity for ${item.name}`}
                           />
@@ -647,11 +653,13 @@ export const PosView: React.FC<Props> = ({ user, onNavigate }) => {
                   <span className="text-secondary-c">Discount % (Max {user.maxDiscountPct}%)</span>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min={0}
                     max={100}
                     step="0.5"
-                    value={discountPct}
-                    onChange={(e) => setDiscountPct(Number(e.target.value) || 0)}
+                    placeholder="0"
+                    value={discountPct === 0 ? '' : discountPct}
+                    onChange={(e) => setDiscountPct(e.target.value === '' ? 0 : Number(e.target.value) || 0)}
                     className="input-field py-1 w-24 text-right text-xs"
                     aria-label="Discount Percentage"
                   />

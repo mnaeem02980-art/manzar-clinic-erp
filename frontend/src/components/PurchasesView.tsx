@@ -8,11 +8,11 @@ interface PurchaseLine {
   batchNo: string;
   expiryDate: string;
   unitType: 'BASE' | 'STRIP' | 'BOX';
-  qtyPaidUnits: number;
-  bonusUnits: number;
-  costPerUnit: number;
-  tradeDiscountPct: number;
-  salePriceBase: number;
+  qtyPaidUnits: string;
+  bonusUnits: string;
+  costPerUnit: string;
+  tradeDiscountPct: string;
+  salePriceBase: string;
 }
 
 interface Props {
@@ -58,11 +58,11 @@ export const PurchasesView: React.FC<Props> = ({ user }) => {
             batchNo: '',
             expiryDate: '2028-06-30',
             unitType: 'BOX',
-            qtyPaidUnits: 5,
-            bonusUnits: 0,
-            costPerUnit: 400,
-            tradeDiscountPct: 0,
-            salePriceBase: mRes.medicines[0].sale_price_base || 10,
+            qtyPaidUnits: '',
+            bonusUnits: '',
+            costPerUnit: '',
+            tradeDiscountPct: '',
+            salePriceBase: mRes.medicines[0].sale_price_base ? String(mRes.medicines[0].sale_price_base) : '',
           },
         ]);
       }
@@ -84,19 +84,19 @@ export const PurchasesView: React.FC<Props> = ({ user }) => {
         batchNo: '',
         expiryDate: '2028-06-30',
         unitType: 'BOX',
-        qtyPaidUnits: 1,
-        bonusUnits: 0,
-        costPerUnit: 100,
-        tradeDiscountPct: 0,
-        salePriceBase: medicines[0].sale_price_base || 10,
+        qtyPaidUnits: '',
+        bonusUnits: '',
+        costPerUnit: '',
+        tradeDiscountPct: '',
+        salePriceBase: medicines[0].sale_price_base ? String(medicines[0].sale_price_base) : '',
       },
     ]);
   };
 
   const estimatedTotal = Math.round(
     lines.reduce((s, l) => {
-      const g = l.qtyPaidUnits * l.costPerUnit;
-      return s + (g - (g * l.tradeDiscountPct) / 100);
+      const g = (Number(l.qtyPaidUnits) || 0) * (Number(l.costPerUnit) || 0);
+      return s + (g - (g * (Number(l.tradeDiscountPct) || 0)) / 100);
     }, 0) * 100
   ) / 100;
 
@@ -115,6 +115,11 @@ export const PurchasesView: React.FC<Props> = ({ user }) => {
           items: lines.map((l) => ({
             ...l,
             medicineId: Number(l.medicineId),
+            qtyPaidUnits: Math.max(1, Number(l.qtyPaidUnits) || 1),
+            bonusUnits: Math.max(0, Number(l.bonusUnits) || 0),
+            costPerUnit: Math.max(0, Number(l.costPerUnit) || 0),
+            tradeDiscountPct: Math.max(0, Number(l.tradeDiscountPct) || 0),
+            salePriceBase: Math.max(0.01, Number(l.salePriceBase) || 1),
           })),
         },
       });
@@ -377,10 +382,13 @@ export const PurchasesView: React.FC<Props> = ({ user }) => {
                 <label className="block text-[10px] text-muted-c mb-0.5">Paid Qty</label>
                 <input
                   type="number"
+                  inputMode="numeric"
+                  required
                   min={1}
+                  placeholder="Qty"
                   value={line.qtyPaidUnits}
                   onChange={(e) =>
-                    setLines((p) => p.map((x, i) => (i === idx ? { ...x, qtyPaidUnits: Number(e.target.value) || 1 } : x)))
+                    setLines((p) => p.map((x, i) => (i === idx ? { ...x, qtyPaidUnits: e.target.value } : x)))
                   }
                   className="input-field py-1.5 text-xs"
                 />
@@ -389,10 +397,12 @@ export const PurchasesView: React.FC<Props> = ({ user }) => {
                 <label className="block text-[10px] text-muted-c mb-0.5">Bonus Qty</label>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={0}
+                  placeholder="0"
                   value={line.bonusUnits}
                   onChange={(e) =>
-                    setLines((p) => p.map((x, i) => (i === idx ? { ...x, bonusUnits: Number(e.target.value) || 0 } : x)))
+                    setLines((p) => p.map((x, i) => (i === idx ? { ...x, bonusUnits: e.target.value } : x)))
                   }
                   className="input-field py-1.5 text-xs"
                 />
@@ -401,11 +411,14 @@ export const PurchasesView: React.FC<Props> = ({ user }) => {
                 <label className="block text-[10px] text-muted-c mb-0.5">Cost/Unit</label>
                 <input
                   type="number"
+                  inputMode="decimal"
+                  required
                   min={0}
                   step="0.01"
+                  placeholder="Cost"
                   value={line.costPerUnit}
                   onChange={(e) =>
-                    setLines((p) => p.map((x, i) => (i === idx ? { ...x, costPerUnit: Number(e.target.value) || 0 } : x)))
+                    setLines((p) => p.map((x, i) => (i === idx ? { ...x, costPerUnit: e.target.value } : x)))
                   }
                   className="input-field py-1.5 text-xs"
                 />
@@ -414,11 +427,14 @@ export const PurchasesView: React.FC<Props> = ({ user }) => {
                 <label className="block text-[10px] text-muted-c mb-0.5">Sale/Base</label>
                 <input
                   type="number"
+                  inputMode="decimal"
+                  required
                   min={0.01}
                   step="0.01"
+                  placeholder="Sale"
                   value={line.salePriceBase}
                   onChange={(e) =>
-                    setLines((p) => p.map((x, i) => (i === idx ? { ...x, salePriceBase: Number(e.target.value) || 1 } : x)))
+                    setLines((p) => p.map((x, i) => (i === idx ? { ...x, salePriceBase: e.target.value } : x)))
                   }
                   className="input-field py-1.5 text-xs"
                 />

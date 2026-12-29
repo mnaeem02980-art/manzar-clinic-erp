@@ -482,11 +482,29 @@ export const OwnerControlView: React.FC<Props> = ({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-[11px] text-muted-c">Near-Expiry Alert (Days)</label>
-                <input type="number" min={7} max={365} value={settings.near_expiry_days} onChange={(e) => setSettings({ ...settings, near_expiry_days: Number(e.target.value) })} className="input-field py-1.5" />
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={7}
+                  max={365}
+                  placeholder="90"
+                  value={settings.near_expiry_days === '' ? '' : settings.near_expiry_days}
+                  onChange={(e) => setSettings({ ...settings, near_expiry_days: e.target.value === '' ? '' : Number(e.target.value) })}
+                  className="input-field py-1.5"
+                />
               </div>
               <div>
                 <label className="block text-[11px] text-muted-c">Auto-Logout (Minutes)</label>
-                <input type="number" min={5} max={240} value={settings.auto_logout_minutes} onChange={(e) => setSettings({ ...settings, auto_logout_minutes: Number(e.target.value) })} className="input-field py-1.5" />
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={5}
+                  max={240}
+                  placeholder="30"
+                  value={settings.auto_logout_minutes === '' ? '' : settings.auto_logout_minutes}
+                  onChange={(e) => setSettings({ ...settings, auto_logout_minutes: e.target.value === '' ? '' : Number(e.target.value) })}
+                  className="input-field py-1.5"
+                />
               </div>
             </div>
             <div className="pt-1 border-t border-c space-y-2">
@@ -636,7 +654,16 @@ export const OwnerControlView: React.FC<Props> = ({
             <div className="grid grid-cols-2 gap-2 items-center">
               <div>
                 <label className="block text-[11px] text-muted-c mb-1">Max Allowed Discount %</label>
-                <input type="number" min={0} max={100} value={newStaff.maxDiscountPct} onChange={(e) => setNewStaff({ ...newStaff, maxDiscountPct: Number(e.target.value) })} className="input-field" />
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={100}
+                  placeholder="5"
+                  value={newStaff.maxDiscountPct === 0 ? '' : newStaff.maxDiscountPct}
+                  onChange={(e) => setNewStaff({ ...newStaff, maxDiscountPct: e.target.value === '' ? 0 : Number(e.target.value) })}
+                  className="input-field"
+                />
               </div>
               <label className="flex items-center gap-2 surface-2 rounded-xl p-2.5 cursor-pointer mt-4">
                 <input

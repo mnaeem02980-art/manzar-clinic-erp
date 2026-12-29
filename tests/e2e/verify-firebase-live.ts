@@ -99,13 +99,26 @@ try {
   await page.waitForSelector('h2:has-text("Available Medicine Stock (A–Z)")');
   await page.waitForSelector('tr:has-text("Panadol 500mg")', { timeout: 15000 });
 
-  // 5b. Test Add New Product (Medicine) with blank Batch # -> must auto-create opening stock fast & appear in Stock + POS!
+  // 5b. Test Add New Product (Medicine) with Manual Company + Empty Qty Box (Zero Sticky-0!) -> must auto-create opening stock fast & appear in Stock + POS!
   const uniqueMedName = `Brufen Plus ${String(Date.now()).slice(-4)}`;
+  const customCompany = `Bosch Custom ${String(Date.now()).slice(-3)}`;
   await page.click('button:has-text("Add Medicine")');
   await page.waitForSelector('text=Add New Medicine');
   await page.fill('input[placeholder="e.g. Disprin 300mg"]', uniqueMedName);
   await page.fill('input[placeholder="e.g. Aspirin"]', 'Ibuprofen + Paracetamol');
   await page.fill('input[placeholder="e.g. 500mg"]', '400mg');
+  // Test Manual Company Entry (Client Voice Note 1)
+  await page.click('button:has-text("+ Type Manual")');
+  await page.fill('input[aria-label="Manual Company Name"]', customCompany);
+  // Test Empty Qty Box & Backspace NEVER snaps to sticky 0 (Client Video + Voice Note 2!)
+  const qtyInput = page.locator('input[aria-label="Opening Stock Quantity"]');
+  assert.equal(await qtyInput.inputValue(), '', 'Opening Qty box must start completely empty (not 0)');
+  await qtyInput.fill('5');
+  await qtyInput.press('Backspace');
+  assert.equal(await qtyInput.inputValue(), '', 'Backspace on Qty box must stay empty (no sticky 0)');
+  await qtyInput.fill('100');
+  await page.fill('input[aria-label="Buy Price Per Unit"]', '10');
+  await page.fill('input[aria-label="Sale Price Per Unit"]', '15');
   const t0 = Date.now();
   await page.click('button:has-text("Save Medicine")');
   await page.waitForSelector(`tr:has-text("${uniqueMedName}")`, { timeout: 12000 });
@@ -113,7 +126,8 @@ try {
   const newMedRow = await page.locator(`tr:has-text("${uniqueMedName}")`).first().innerText();
   assert.match(newMedRow, /In Stock/, `New medicine should be In Stock with auto-batch, got: ${newMedRow}`);
   assert.match(newMedRow, /100 Tablet/, `New medicine should show 100 Tablet opening stock, got: ${newMedRow}`);
-  console.log(`  PASS  Add New Medicine ("${uniqueMedName}") saved in ${elapsedMs}ms with auto-batch & 100 Tablet In Stock`);
+  assert.ok(newMedRow.includes(customCompany), `New medicine should display custom manual company "${customCompany}"`);
+  console.log(`  PASS  Add New Medicine ("${uniqueMedName}", Manual Company "${customCompany}", Empty Qty verified) saved in ${elapsedMs}ms`);
   await page.screenshot({ path: path.join(EVIDENCE_DIR, '06-live-stock-az-after-add.desktop.png') });
 
   // Verify newly added medicine is immediately sellable on POS!
