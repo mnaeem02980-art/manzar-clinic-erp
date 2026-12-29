@@ -20,6 +20,8 @@ import {
   Wind,
   Wallet,
   Handshake,
+  KeyRound,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   apiRequest,
@@ -73,6 +75,11 @@ export function App() {
   const [autoOpenAddMed, setAutoOpenAddMed] = useState(false);
   const [autoOpenNewStaff, setAutoOpenNewStaff] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [showChangePass, setShowChangePass] = useState(false);
+  const [passForm, setPassForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [passError, setPassError] = useState('');
+  const [passSuccess, setPassSuccess] = useState('');
+  const [passSaving, setPassSaving] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   const [pendingSync, setPendingSync] = useState(0);
   const themeSaveTimer = useRef<number | null>(null);
@@ -166,6 +173,36 @@ export function App() {
     setToken('');
     setUser(null);
     setActiveTab('dashboard');
+  };
+
+  const handleChangeOwnPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPassError('');
+    setPassSuccess('');
+    if (passForm.newPassword.length < 6) {
+      setPassError('New password kam az kam 6 characters ka hona chahiye.');
+      return;
+    }
+    if (passForm.newPassword !== passForm.confirmPassword) {
+      setPassError('New Password aur Confirm Password match nahi kar rahe.');
+      return;
+    }
+    setPassSaving(true);
+    try {
+      await apiRequest('/api/auth/change-password', {
+        method: 'POST',
+        body: {
+          currentPassword: passForm.currentPassword,
+          newPassword: passForm.newPassword,
+        },
+      });
+      setPassSuccess('Password kamyabi se tabdeel ho gaya! Agli dafa naye password se login karein.');
+      setPassForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    } catch (err: any) {
+      setPassError(err.message || 'Password change failed.');
+    } finally {
+      setPassSaving(false);
+    }
   };
 
   const handleNavigate = (tab: string, filter?: string) => {
@@ -319,6 +356,20 @@ export function App() {
             <div className="text-[11px] opacity-70 truncate">{user.role} · @{user.username}</div>
           </div>
         </div>
+        <button
+          type="button"
+          onClick={() => {
+            setPassError('');
+            setPassSuccess('');
+            setPassForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+            setShowChangePass(true);
+            setMobileMenuOpen(false);
+          }}
+          className="nav-item text-sky-200 hover:text-white hover:bg-white/10"
+        >
+          <KeyRound className="w-4 h-4" />
+          <span>Change My Password</span>
+        </button>
         <button
           type="button"
           onClick={handleLogout}
@@ -482,6 +533,82 @@ export function App() {
           onClinicSaved={(next) => setClinic((prev) => (prev ? { ...prev, ...next } : prev))}
         />
       </Suspense>
+
+      {/* Self Change Password Modal (Works for Owner, Business Partner & Every Staff!) */}
+      {showChangePass && (
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-center justify-center p-3">
+          <form onSubmit={handleChangeOwnPassword} className="surface rounded-2xl w-full max-w-md p-5 space-y-3.5 shadow-2xl text-xs">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-4 h-4 accent-text" />
+                <h3 className="text-base font-extrabold text-primary-c">Change My Password</h3>
+              </div>
+              <button type="button" onClick={() => setShowChangePass(false)} className="p-1 rounded-lg border border-c">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-[11px] text-secondary-c">
+              Logged in as <strong>{user.fullName}</strong> (<span className="font-mono">@{user.username}</span>). Purana password likhein aur naya secret password set karein.
+            </p>
+            {passError && (
+              <div role="alert" className="p-2.5 rounded-xl bg-red-500/15 border border-red-500/40 text-red-600 font-bold">
+                {passError}
+              </div>
+            )}
+            {passSuccess && (
+              <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-700 font-bold flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{passSuccess}</span>
+              </div>
+            )}
+            <div className="space-y-2.5">
+              <div>
+                <label className="block font-semibold text-secondary-c mb-1">Current (Purana) Password *</label>
+                <input
+                  type="password"
+                  required
+                  value={passForm.currentPassword}
+                  onChange={(e) => setPassForm({ ...passForm, currentPassword: e.target.value })}
+                  placeholder="Enter current password"
+                  className="input-field"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-secondary-c mb-1">New (Naya) Password * (Min 6 chars)</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={passForm.newPassword}
+                  onChange={(e) => setPassForm({ ...passForm, newPassword: e.target.value })}
+                  placeholder="Enter new strong password"
+                  className="input-field"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-secondary-c mb-1">Confirm New Password *</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={passForm.confirmPassword}
+                  onChange={(e) => setPassForm({ ...passForm, confirmPassword: e.target.value })}
+                  placeholder="Re-enter new password"
+                  className="input-field"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setShowChangePass(false)} className="surface-2 px-4 py-2 rounded-xl font-bold">
+                Close
+              </button>
+              <button type="submit" disabled={passSaving} className="btn-accent px-5 py-2 rounded-xl font-bold">
+                {passSaving ? 'Saving...' : 'Update My Password'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </PrintProvider>
   );
 }

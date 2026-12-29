@@ -1219,6 +1219,38 @@ export async function firebaseApiRequest(
     return { theme: th, ok: true };
   }
 
+  if (pathname === '/api/auth/change-password' && method === 'POST') {
+    const currentPassword = String(body.currentPassword || '');
+    const newPassword = String(body.newPassword || '');
+    if (!currentPassword || newPassword.length < 6) {
+      throw new Error('Current password and new password (min 6 characters) are required.');
+    }
+    const users = await getAllDocs(db, 'users');
+    const me = users.find((x) => Number(x.id) === user.id);
+    if (!me) throw new Error('Account not found.');
+    const ok = await verifyPasswordWeb(currentPassword, me.password_hash);
+    if (!ok) throw new Error('Current password is incorrect.');
+
+    const wb = writeBatch(db);
+    wb.update(doc(db, 'users', String(user.id)), {
+      password_hash: await hashPasswordWeb(newPassword),
+      failed_attempts: 0,
+      locked_until: null,
+      updated_at: getPktIsoNow(),
+    });
+    const aud = buildAuditRecord({
+      user,
+      module: 'CORE',
+      action: 'PASSWORD_CHANGE',
+      entityType: 'USER',
+      entityId: user.id,
+      summary: `${user.fullName} changed their own account password`,
+    });
+    wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
+    await wb.commit();
+    return { ok: true };
+  }
+
   // ---- CORE USERS, SETTINGS, AUDIT, PATIENTS ----
   if (pathname === '/api/core/users' && method === 'GET') {
     assertRole(user, ['OWNER']);
