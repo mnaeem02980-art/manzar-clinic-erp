@@ -388,18 +388,31 @@ export const OwnerControlView: React.FC<Props> = ({
           <div className="space-y-2">
             {users.map((u) => (
               <div key={u.id} className="surface-2 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="font-bold text-primary-c">
-                    {u.full_name} <span className="font-mono text-muted-c">(@{u.username})</span>
-                  </div>
-                  <div className="text-[11px] text-muted-c">
-                    Role: <strong>{u.role}</strong> · Max Disc: {u.max_discount_pct}% · CNIC:{' '}
-                    <strong className={u.can_view_cnic ? 'text-emerald-600' : 'text-amber-600'}>
-                      {u.can_view_cnic ? 'Authorized' : 'Masked'}
-                    </strong>
-                    {Array.isArray(u.allowed_modules_list) && u.allowed_modules_list.length > 0 && (
-                      <span> · {u.allowed_modules_list.length} Modules</span>
-                    )}
+                <div className="flex items-center gap-2.5">
+                  {u.role === 'OWNER' ? (
+                    <img
+                      src="/owner-profile.jpg"
+                      alt={u.full_name}
+                      className="w-10 h-10 rounded-full object-cover ring-2 ring-teal-500/60 shrink-0 bg-white"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-full accent-soft flex items-center justify-center text-xs font-extrabold shrink-0">
+                      {String(u.full_name || 'ST').slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                  <div>
+                    <div className="font-bold text-primary-c">
+                      {u.full_name} <span className="font-mono text-muted-c">(@{u.username})</span>
+                    </div>
+                    <div className="text-[11px] text-muted-c">
+                      Role: <strong>{u.role}</strong> · Max Disc: {u.max_discount_pct}% · CNIC:{' '}
+                      <strong className={u.can_view_cnic ? 'text-emerald-600' : 'text-amber-600'}>
+                        {u.can_view_cnic ? 'Authorized' : 'Masked'}
+                      </strong>
+                      {Array.isArray(u.allowed_modules_list) && u.allowed_modules_list.length > 0 && (
+                        <span> · {u.allowed_modules_list.length} Modules</span>
+                      )}
+                    </div>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">

@@ -244,12 +244,11 @@ export function App() {
   const SidebarContent = (
     <div className="flex flex-col h-full p-3">
       <div className="flex items-center gap-2.5 pb-3 border-b border-white/10">
-        <div
-          className="w-8 h-8 rounded-xl flex items-center justify-center text-white shrink-0"
-          style={{ background: 'var(--bg-sidebar-active)' }}
-        >
-          <Activity className="w-4 h-4" />
-        </div>
+        <img
+          src="/owner-profile.jpg"
+          alt="Dr. Manzar — Owner"
+          className="w-10 h-10 rounded-full object-cover ring-2 ring-white/50 shadow-md shrink-0 bg-white"
+        />
         <div className="min-w-0">
           <div className="text-sm font-extrabold text-white truncate">Manzar Clinic</div>
           <div className="text-[11px] opacity-75 truncate">&amp; Maternity Home</div>
@@ -303,9 +302,22 @@ export function App() {
 
       {/* Logged-in Staff Profile + Logout */}
       <div className="pt-2.5 mt-2 border-t border-white/10 space-y-1.5">
-        <div className="px-2">
-          <div className="text-xs font-bold text-white truncate">{user.fullName}</div>
-          <div className="text-[11px] opacity-70">{user.role} · @{user.username}</div>
+        <div className="px-2 flex items-center gap-2.5">
+          {user.role === 'OWNER' ? (
+            <img
+              src="/owner-profile.jpg"
+              alt={user.fullName}
+              className="w-9 h-9 rounded-full object-cover ring-2 ring-emerald-400/70 shrink-0 bg-white"
+            />
+          ) : (
+            <div className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center text-xs font-extrabold text-white shrink-0">
+              {user.fullName.slice(0, 2).toUpperCase()}
+            </div>
+          )}
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-white truncate">{user.fullName}</div>
+            <div className="text-[11px] opacity-70 truncate">{user.role} · @{user.username}</div>
+          </div>
         </div>
         <button
           type="button"
@@ -364,6 +376,12 @@ export function App() {
               >
                 <Menu className="w-5 h-5" />
               </button>
+              <img
+                src="/owner-profile.jpg"
+                alt="Manzar General Clinic & Maternity Home"
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full object-cover ring-2 shrink-0 bg-white shadow-sm"
+                style={{ '--tw-ring-color': 'var(--accent)' } as React.CSSProperties}
+              />
               <div className="min-w-0">
                 <h1 className="text-xs sm:text-base font-extrabold text-primary-c truncate">
                   {clinic?.name || 'Manzar General Clinic & Maternity Home'}

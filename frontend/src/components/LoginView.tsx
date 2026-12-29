@@ -59,9 +59,14 @@ export const LoginView: React.FC<Props> = ({ theme, onThemeChange, onLoginSucces
 
       <div className="surface rounded-3xl max-w-4xl w-full overflow-hidden grid grid-cols-1 md:grid-cols-5">
         {/* Left Branding Panel */}
-        <div className="hero-banner p-7 md:col-span-2 flex flex-col justify-between gap-6">
-          <div>
-            <div className="inline-flex items-center gap-2 bg-white/15 backdrop-blur px-3 py-1 rounded-full text-xs font-semibold mb-4">
+        <div className="hero-banner p-7 md:col-span-2 flex flex-col justify-between gap-5">
+          <div className="flex flex-col items-center md:items-start text-center md:text-left">
+            <img
+              src="/owner-profile.jpg"
+              alt="Dr. Manzar — Owner, Manzar General Clinic & Maternity Home"
+              className="w-28 h-28 rounded-full object-cover ring-4 ring-white/40 shadow-xl mb-4 bg-white"
+            />
+            <div className="inline-flex items-center gap-2 bg-white/15 backdrop-blur px-3 py-1 rounded-full text-xs font-semibold mb-3">
               <Sparkles className="w-3.5 h-3.5" />
               <span>Complete Clinic, Maternity &amp; Pharmacy ERP</span>
             </div>

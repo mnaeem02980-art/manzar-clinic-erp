@@ -111,19 +111,26 @@ export const DashboardView: React.FC<Props> = ({ user, modules, onNavigate, onOp
       {/* Main Owner & Partner Combined Hero Banner */}
       <div className="hero-banner rounded-2xl p-5 sm:p-6 shadow-md">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="text-xs font-semibold uppercase tracking-wider text-white/80">
-              Live Pharmacy Overview &amp; Complete Clinic Dashboard · {kpis.today} (Asia/Karachi)
-            </div>
-            <div className="text-3xl sm:text-4xl font-extrabold mt-1">
-              {fmtRs(ov ? ov.totalDailyCollection : kpis.todaySales)}
-            </div>
-            <div className="text-xs text-white/85 mt-1.5 flex flex-wrap gap-2.5">
-              <span>All 7 Depts Daily Collection</span>
-              <span>·</span>
-              <span>{ov ? `${ov.todayTotalVisits} Total Visits/Bills Today` : `${kpis.todayInvoices} Invoice(s)`}</span>
-              <span>·</span>
-              <span>Pharmacy Today: {fmtRs(kpis.todaySales)}</span>
+          <div className="flex items-center gap-3.5 sm:gap-4">
+            <img
+              src="/owner-profile.jpg"
+              alt="Dr. Manzar — Owner"
+              className="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover ring-3 ring-white/50 shadow-lg shrink-0 bg-white"
+            />
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-white/80">
+                Live Pharmacy Overview &amp; Complete Clinic Dashboard · {kpis.today} (Asia/Karachi)
+              </div>
+              <div className="text-3xl sm:text-4xl font-extrabold mt-1">
+                {fmtRs(ov ? ov.totalDailyCollection : kpis.todaySales)}
+              </div>
+              <div className="text-xs text-white/85 mt-1.5 flex flex-wrap gap-2.5">
+                <span>All 7 Depts Daily Collection</span>
+                <span>·</span>
+                <span>{ov ? `${ov.todayTotalVisits} Total Visits/Bills Today` : `${kpis.todayInvoices} Invoice(s)`}</span>
+                <span>·</span>
+                <span>Pharmacy Today: {fmtRs(kpis.todaySales)}</span>
+              </div>
             </div>
           </div>
 
