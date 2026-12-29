@@ -281,6 +281,11 @@ export const ReportsView: React.FC<Props> = ({ user }) => {
 
       {tab === 'sales' && (
         <div className="space-y-4">
+          {!report && !error && (
+            <div className="surface rounded-2xl p-6 text-center text-xs text-muted-c">
+              Loading pharmacy sales &amp; profit reports...
+            </div>
+          )}
           {/* Period Controls + Exports */}
           <div className="surface rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -336,11 +341,11 @@ export const ReportsView: React.FC<Props> = ({ user }) => {
             </div>
           </div>
 
-          {report && (
+          {report && report.summary && (
             <>
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="surface rounded-2xl p-4">
-                  <div className="text-xs text-muted-c">Net Sales · {report.range.label}</div>
+                  <div className="text-xs text-muted-c">Net Sales · {report.range?.label || period}</div>
                   <div className="text-2xl font-extrabold mt-1" style={{ color: 'var(--accent)' }}>
                     {fmtRs(report.summary.netSales)}
                   </div>

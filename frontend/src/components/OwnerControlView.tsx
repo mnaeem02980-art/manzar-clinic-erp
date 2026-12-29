@@ -76,25 +76,29 @@ export const OwnerControlView: React.FC<Props> = ({
   const [resetStaffTarget, setResetStaffTarget] = useState<any>(null);
   const [resetPasswordVal, setResetPasswordVal] = useState('');
   const [copiedLogin, setCopiedLogin] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const { openPrintStudio } = usePrintStudio();
 
   const load = async (uid = auditUserFilter) => {
     setError('');
+    setLoading(true);
     try {
       const [apRes, uRes, audRes, setRes] = await Promise.all([
-        apiRequest('/api/pharmacy/approvals'),
+        apiRequest('/api/pharmacy/approvals').catch(() => ({ approvals: [] })),
         apiRequest('/api/core/users'),
-        apiRequest(`/api/core/audit?userId=${uid}&limit=100`),
-        apiRequest('/api/core/settings'),
+        apiRequest(`/api/core/audit?userId=${uid}&limit=100`).catch(() => ({ logs: [] })),
+        apiRequest('/api/core/settings').catch(() => null),
       ]);
       setApprovals(apRes.approvals || []);
       setUsers(uRes.users || []);
       setAuditLogs(audRes.logs || []);
-      setSettings(setRes);
+      if (setRes) setSettings(setRes);
     } catch (e: any) {
-      setError(e.message);
+      setError(e.message || 'Failed to load Owner Control data.');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -335,6 +339,12 @@ export const OwnerControlView: React.FC<Props> = ({
         </div>
       )}
 
+      {loading && users.length === 0 && (
+        <div className="surface rounded-2xl p-5 text-center text-xs text-muted-c">
+          Loading Owner Control, Staff Logins &amp; Audit Trail...
+        </div>
+      )}
+
       {/* Pending Owner Approvals Queue */}
       <div className="surface rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between">
@@ -359,7 +369,7 @@ export const OwnerControlView: React.FC<Props> = ({
                     <span className="font-bold text-primary-c">{ap.summary}</span>
                   </div>
                   <div className="text-[11px] text-muted-c mt-1">
-                    Reason: <strong>{ap.reason}</strong> · Requested by {ap.requested_by_name} at {ap.requested_at.replace('T', ' ').slice(0, 19)}
+                    Reason: <strong>{ap.reason || '—'}</strong> · Requested by {ap.requested_by_name || 'Staff'} at {String(ap.requested_at || '').replace('T', ' ').slice(0, 19)}
                   </div>
                 </div>
                 <div className="flex gap-2">
@@ -508,16 +518,16 @@ export const OwnerControlView: React.FC<Props> = ({
             </div>
             <div>
               <label className="block text-[11px] text-muted-c">Clinic Name</label>
-              <input value={settings.clinic_name} onChange={(e) => setSettings({ ...settings, clinic_name: e.target.value })} className="input-field py-1.5" />
+              <input value={settings.clinic_name || ''} onChange={(e) => setSettings({ ...settings, clinic_name: e.target.value })} className="input-field py-1.5" />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-[11px] text-muted-c">Phone</label>
-                <input value={settings.clinic_phone} onChange={(e) => setSettings({ ...settings, clinic_phone: e.target.value })} className="input-field py-1.5" />
+                <input value={settings.clinic_phone || ''} onChange={(e) => setSettings({ ...settings, clinic_phone: e.target.value })} className="input-field py-1.5" />
               </div>
               <div>
                 <label className="block text-[11px] text-muted-c">Pharmacy License #</label>
-                <input value={settings.pharmacy_license_no} onChange={(e) => setSettings({ ...settings, pharmacy_license_no: e.target.value })} className="input-field py-1.5" />
+                <input value={settings.pharmacy_license_no || ''} onChange={(e) => setSettings({ ...settings, pharmacy_license_no: e.target.value })} className="input-field py-1.5" />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -632,7 +642,7 @@ export const OwnerControlView: React.FC<Props> = ({
               {auditLogs.map((log) => (
                 <tr key={log.id} className="border-b border-c last:border-0">
                   <td className="py-2 px-3 font-mono text-[11px] whitespace-nowrap">
-                    {log.created_at.replace('T', ' ').slice(0, 19)}
+                    {String(log.created_at || '').replace('T', ' ').slice(0, 19)}
                   </td>
                   <td className="py-2 px-3 whitespace-nowrap">
                     <span className="font-bold text-primary-c">{log.actor_name}</span>

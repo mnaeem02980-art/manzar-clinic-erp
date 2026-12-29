@@ -27,6 +27,7 @@ import {
   Handshake,
   Palette,
   Zap,
+  ArrowUpRight,
 } from 'lucide-react';
 import { apiRequest, fmtRs, hasModuleAccess, type AuthUser, type ModuleItem } from '../lib/api';
 import { usePrintStudio } from '../lib/printContext';
@@ -49,122 +50,142 @@ const DEPT_TAB_MAP: Record<string, { tab: string; module: string; icon: React.Co
   NEBULIZATION: { tab: 'nebulization', module: 'NEBULIZATION', icon: Wind, color: 'text-cyan-600 bg-cyan-500/15' },
 };
 
-type ShortcutColorMode = 'vibrant' | 'pastel' | 'neon' | 'clean';
+type ShortcutColorMode = 'executive' | 'glass' | 'neon' | 'pastel';
 
-interface ShortcutPalette {
-  vibrant: string;
-  pastel: string;
-  pastelIcon: string;
-  neon: string;
-  neonIcon: string;
-  cleanIcon: string;
+interface ShortcutTheme {
+  grad: string;
+  accentHex: string;
+  glowHex: string;
+  softBg: string;
+  softBorder: string;
+  softText: string;
+  neonBg: string;
 }
 
-const SHORTCUT_PALETTES: Record<string, ShortcutPalette> = {
-  blue: {
-    vibrant: 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-600/25',
-    pastel: 'bg-blue-500/15 border border-blue-500/35 text-blue-700 dark:text-blue-300',
-    pastelIcon: 'bg-blue-600 text-white',
-    neon: 'bg-slate-900 border border-blue-400/70 text-white shadow-sm shadow-blue-500/25',
-    neonIcon: 'bg-blue-500/25 text-blue-300 ring-1 ring-blue-400/50',
-    cleanIcon: 'bg-blue-600 text-white',
+const SHORTCUT_THEMES: Record<string, ShortcutTheme> = {
+  cobalt: {
+    grad: 'linear-gradient(135deg, #1E3A8A 0%, #2563EB 60%, #3B82F6 100%)',
+    accentHex: '#2563EB',
+    glowHex: 'rgba(37, 99, 235, 0.34)',
+    softBg: 'rgba(37, 99, 235, 0.11)',
+    softBorder: 'rgba(37, 99, 235, 0.36)',
+    softText: '#1D4ED8',
+    neonBg: 'radial-gradient(circle at 85% 15%, rgba(59,130,246,0.28), #0B1221 70%)',
   },
   teal: {
-    vibrant: 'bg-gradient-to-br from-teal-500 to-emerald-600 text-white shadow-sm shadow-teal-600/25',
-    pastel: 'bg-teal-500/15 border border-teal-500/35 text-teal-700 dark:text-teal-300',
-    pastelIcon: 'bg-teal-600 text-white',
-    neon: 'bg-slate-900 border border-teal-400/70 text-white shadow-sm shadow-teal-500/25',
-    neonIcon: 'bg-teal-500/25 text-teal-300 ring-1 ring-teal-400/50',
-    cleanIcon: 'bg-teal-600 text-white',
+    grad: 'linear-gradient(135deg, #115E59 0%, #0D9488 60%, #14B8A6 100%)',
+    accentHex: '#0D9488',
+    glowHex: 'rgba(13, 148, 136, 0.34)',
+    softBg: 'rgba(13, 148, 136, 0.11)',
+    softBorder: 'rgba(13, 148, 136, 0.36)',
+    softText: '#0F766E',
+    neonBg: 'radial-gradient(circle at 85% 15%, rgba(20,184,166,0.28), #0B1221 70%)',
   },
   violet: {
-    vibrant: 'bg-gradient-to-br from-violet-600 to-purple-600 text-white shadow-sm shadow-violet-600/25',
-    pastel: 'bg-violet-500/15 border border-violet-500/35 text-violet-700 dark:text-violet-300',
-    pastelIcon: 'bg-violet-600 text-white',
-    neon: 'bg-slate-900 border border-violet-400/70 text-white shadow-sm shadow-violet-500/25',
-    neonIcon: 'bg-violet-500/25 text-violet-300 ring-1 ring-violet-400/50',
-    cleanIcon: 'bg-violet-600 text-white',
+    grad: 'linear-gradient(135deg, #4C1D95 0%, #7C3AED 60%, #9333EA 100%)',
+    accentHex: '#7C3AED',
+    glowHex: 'rgba(124, 58, 237, 0.34)',
+    softBg: 'rgba(124, 58, 237, 0.11)',
+    softBorder: 'rgba(124, 58, 237, 0.36)',
+    softText: '#6D28D9',
+    neonBg: 'radial-gradient(circle at 85% 15%, rgba(168,85,247,0.28), #0B1221 70%)',
   },
   sky: {
-    vibrant: 'bg-gradient-to-br from-sky-500 to-cyan-600 text-white shadow-sm shadow-sky-600/25',
-    pastel: 'bg-sky-500/15 border border-sky-500/35 text-sky-700 dark:text-sky-300',
-    pastelIcon: 'bg-sky-600 text-white',
-    neon: 'bg-slate-900 border border-sky-400/70 text-white shadow-sm shadow-sky-500/25',
-    neonIcon: 'bg-sky-500/25 text-sky-300 ring-1 ring-sky-400/50',
-    cleanIcon: 'bg-sky-600 text-white',
+    grad: 'linear-gradient(135deg, #075985 0%, #0284C7 60%, #38BDF8 100%)',
+    accentHex: '#0284C7',
+    glowHex: 'rgba(2, 132, 199, 0.34)',
+    softBg: 'rgba(2, 132, 199, 0.11)',
+    softBorder: 'rgba(2, 132, 199, 0.36)',
+    softText: '#0369A1',
+    neonBg: 'radial-gradient(circle at 85% 15%, rgba(56,189,248,0.28), #0B1221 70%)',
   },
-  rose: {
-    vibrant: 'bg-gradient-to-br from-rose-500 to-red-600 text-white shadow-sm shadow-rose-600/25',
-    pastel: 'bg-rose-500/15 border border-rose-500/35 text-rose-700 dark:text-rose-300',
-    pastelIcon: 'bg-rose-600 text-white',
-    neon: 'bg-slate-900 border border-rose-400/70 text-white shadow-sm shadow-rose-500/25',
-    neonIcon: 'bg-rose-500/25 text-rose-300 ring-1 ring-rose-400/50',
-    cleanIcon: 'bg-rose-600 text-white',
+  crimson: {
+    grad: 'linear-gradient(135deg, #881337 0%, #DC2626 60%, #F43F5E 100%)',
+    accentHex: '#DC2626',
+    glowHex: 'rgba(220, 38, 38, 0.34)',
+    softBg: 'rgba(220, 38, 38, 0.11)',
+    softBorder: 'rgba(220, 38, 38, 0.36)',
+    softText: '#B91C1C',
+    neonBg: 'radial-gradient(circle at 85% 15%, rgba(244,63,94,0.28), #0B1221 70%)',
   },
-  pink: {
-    vibrant: 'bg-gradient-to-br from-pink-500 to-fuchsia-600 text-white shadow-sm shadow-pink-600/25',
-    pastel: 'bg-pink-500/15 border border-pink-500/35 text-pink-700 dark:text-pink-300',
-    pastelIcon: 'bg-pink-600 text-white',
-    neon: 'bg-slate-900 border border-pink-400/70 text-white shadow-sm shadow-pink-500/25',
-    neonIcon: 'bg-pink-500/25 text-pink-300 ring-1 ring-pink-400/50',
-    cleanIcon: 'bg-pink-600 text-white',
+  magenta: {
+    grad: 'linear-gradient(135deg, #831843 0%, #DB2777 60%, #F472B6 100%)',
+    accentHex: '#DB2777',
+    glowHex: 'rgba(219, 39, 119, 0.34)',
+    softBg: 'rgba(219, 39, 119, 0.11)',
+    softBorder: 'rgba(219, 39, 119, 0.36)',
+    softText: '#BE185D',
+    neonBg: 'radial-gradient(circle at 85% 15%, rgba(236,72,153,0.28), #0B1221 70%)',
   },
-  cyan: {
-    vibrant: 'bg-gradient-to-br from-cyan-500 to-blue-600 text-white shadow-sm shadow-cyan-600/25',
-    pastel: 'bg-cyan-500/15 border border-cyan-500/35 text-cyan-700 dark:text-cyan-300',
-    pastelIcon: 'bg-cyan-600 text-white',
-    neon: 'bg-slate-900 border border-cyan-400/70 text-white shadow-sm shadow-cyan-500/25',
-    neonIcon: 'bg-cyan-500/25 text-cyan-300 ring-1 ring-cyan-400/50',
-    cleanIcon: 'bg-cyan-600 text-white',
+  amberGold: {
+    grad: 'linear-gradient(135deg, #92400E 0%, #D97706 60%, #F59E0B 100%)',
+    accentHex: '#D97706',
+    glowHex: 'rgba(217, 119, 6, 0.34)',
+    softBg: 'rgba(217, 119, 6, 0.12)',
+    softBorder: 'rgba(217, 119, 6, 0.38)',
+    softText: '#B45309',
+    neonBg: 'radial-gradient(circle at 85% 15%, rgba(245,158,11,0.28), #0B1221 70%)',
   },
-  emerald: {
-    vibrant: 'bg-gradient-to-br from-emerald-600 to-green-600 text-white shadow-sm shadow-emerald-600/25',
-    pastel: 'bg-emerald-500/15 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300',
-    pastelIcon: 'bg-emerald-600 text-white',
-    neon: 'bg-slate-900 border border-emerald-400/70 text-white shadow-sm shadow-emerald-500/25',
-    neonIcon: 'bg-emerald-500/25 text-emerald-300 ring-1 ring-emerald-400/50',
-    cleanIcon: 'bg-emerald-600 text-white',
+  leafGreen: {
+    grad: 'linear-gradient(135deg, #14532D 0%, #16A34A 60%, #22C55E 100%)',
+    accentHex: '#16A34A',
+    glowHex: 'rgba(22, 163, 74, 0.34)',
+    softBg: 'rgba(22, 163, 74, 0.11)',
+    softBorder: 'rgba(22, 163, 74, 0.36)',
+    softText: '#15803D',
+    neonBg: 'radial-gradient(circle at 85% 15%, rgba(34,197,94,0.28), #0B1221 70%)',
   },
-  amber: {
-    vibrant: 'bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-sm shadow-amber-600/25',
-    pastel: 'bg-amber-500/15 border border-amber-500/35 text-amber-800 dark:text-amber-300',
-    pastelIcon: 'bg-amber-600 text-white',
-    neon: 'bg-slate-900 border border-amber-400/70 text-white shadow-sm shadow-amber-500/25',
-    neonIcon: 'bg-amber-500/25 text-amber-300 ring-1 ring-amber-400/50',
-    cleanIcon: 'bg-amber-500 text-white',
+  oceanAqua: {
+    grad: 'linear-gradient(135deg, #164E63 0%, #0891B2 60%, #06B6D4 100%)',
+    accentHex: '#0891B2',
+    glowHex: 'rgba(8, 145, 178, 0.34)',
+    softBg: 'rgba(8, 145, 178, 0.11)',
+    softBorder: 'rgba(8, 145, 178, 0.36)',
+    softText: '#0E7490',
+    neonBg: 'radial-gradient(circle at 85% 15%, rgba(6,182,212,0.28), #0B1221 70%)',
   },
-  orange: {
-    vibrant: 'bg-gradient-to-br from-orange-500 to-red-500 text-white shadow-sm shadow-orange-600/25',
-    pastel: 'bg-orange-500/15 border border-orange-500/35 text-orange-700 dark:text-orange-300',
-    pastelIcon: 'bg-orange-600 text-white',
-    neon: 'bg-slate-900 border border-orange-400/70 text-white shadow-sm shadow-orange-500/25',
-    neonIcon: 'bg-orange-500/25 text-orange-300 ring-1 ring-orange-400/50',
-    cleanIcon: 'bg-orange-600 text-white',
+  terracotta: {
+    grad: 'linear-gradient(135deg, #7C2D12 0%, #EA580C 60%, #F97316 100%)',
+    accentHex: '#EA580C',
+    glowHex: 'rgba(234, 88, 12, 0.34)',
+    softBg: 'rgba(234, 88, 12, 0.11)',
+    softBorder: 'rgba(234, 88, 12, 0.36)',
+    softText: '#C2410C',
+    neonBg: 'radial-gradient(circle at 85% 15%, rgba(249,115,22,0.28), #0B1221 70%)',
   },
-  indigo: {
-    vibrant: 'bg-gradient-to-br from-indigo-600 to-blue-700 text-white shadow-sm shadow-indigo-600/25',
-    pastel: 'bg-indigo-500/15 border border-indigo-500/35 text-indigo-700 dark:text-indigo-300',
-    pastelIcon: 'bg-indigo-600 text-white',
-    neon: 'bg-slate-900 border border-indigo-400/70 text-white shadow-sm shadow-indigo-500/25',
-    neonIcon: 'bg-indigo-500/25 text-indigo-300 ring-1 ring-indigo-400/50',
-    cleanIcon: 'bg-indigo-600 text-white',
+  royalPlum: {
+    grad: 'linear-gradient(135deg, #581C87 0%, #A21CAF 60%, #C026D3 100%)',
+    accentHex: '#A21CAF',
+    glowHex: 'rgba(162, 28, 175, 0.34)',
+    softBg: 'rgba(162, 28, 175, 0.11)',
+    softBorder: 'rgba(162, 28, 175, 0.36)',
+    softText: '#86198F',
+    neonBg: 'radial-gradient(circle at 85% 15%, rgba(192,38,211,0.28), #0B1221 70%)',
   },
-  slate: {
-    vibrant: 'bg-gradient-to-br from-slate-700 to-zinc-800 text-white shadow-sm shadow-slate-700/25',
-    pastel: 'bg-slate-500/15 border border-slate-500/35 text-slate-700 dark:text-slate-200',
-    pastelIcon: 'bg-slate-700 text-white',
-    neon: 'bg-slate-900 border border-slate-400/70 text-white shadow-sm shadow-slate-500/25',
-    neonIcon: 'bg-slate-500/25 text-slate-200 ring-1 ring-slate-400/50',
-    cleanIcon: 'bg-slate-700 text-white',
+  graphite: {
+    grad: 'linear-gradient(135deg, #0F172A 0%, #334155 65%, #475569 100%)',
+    accentHex: '#334155',
+    glowHex: 'rgba(51, 65, 85, 0.34)',
+    softBg: 'rgba(51, 65, 85, 0.11)',
+    softBorder: 'rgba(71, 85, 105, 0.36)',
+    softText: '#334155',
+    neonBg: 'radial-gradient(circle at 85% 15%, rgba(148,163,184,0.25), #0B1221 70%)',
   },
 };
 
 const SHORTCUT_MODES: Array<{ id: ShortcutColorMode; label: string }> = [
-  { id: 'vibrant', label: 'Vibrant' },
-  { id: 'pastel', label: 'Pastel' },
+  { id: 'executive', label: 'Executive' },
+  { id: 'glass', label: 'Glass Pro' },
   { id: 'neon', label: 'Neon' },
-  { id: 'clean', label: 'Clean' },
+  { id: 'pastel', label: 'Pastel' },
 ];
+
+function fmtShortRs(val: number): string {
+  const n = Math.round(Number(val || 0));
+  if (n >= 1000000) return `Rs.${(n / 1000000).toFixed(1)}M`;
+  if (n >= 10000) return `Rs.${(n / 1000).toFixed(1)}k`;
+  return `Rs.${n.toLocaleString()}`;
+}
 
 export const DashboardView: React.FC<Props> = ({ user, modules, onNavigate, onOpenPatientHistory }) => {
   const [data, setData] = useState<any>(null);
@@ -175,19 +196,19 @@ export const DashboardView: React.FC<Props> = ({ user, modules, onNavigate, onOp
   const [quickPatMatches, setQuickPatMatches] = useState<any[]>([]);
   const [shortcutMode, setShortcutMode] = useState<ShortcutColorMode>(() => {
     try {
-      const saved = localStorage.getItem('manzar_shortcut_color_mode') as ShortcutColorMode | null;
-      if (saved && ['vibrant', 'pastel', 'neon', 'clean'].includes(saved)) return saved;
+      const saved = localStorage.getItem('manzar_shortcut_color_mode_v2') as ShortcutColorMode | null;
+      if (saved && ['executive', 'glass', 'neon', 'pastel'].includes(saved)) return saved;
     } catch {
       // ignore
     }
-    return 'vibrant';
+    return 'executive';
   });
   const { openPrintStudio } = usePrintStudio();
 
   const changeShortcutMode = (mode: ShortcutColorMode) => {
     setShortcutMode(mode);
     try {
-      localStorage.setItem('manzar_shortcut_color_mode', mode);
+      localStorage.setItem('manzar_shortcut_color_mode_v2', mode);
     } catch {
       // ignore
     }
@@ -242,50 +263,167 @@ export const DashboardView: React.FC<Props> = ({ user, modules, onNavigate, onOp
   const canSeeProfit = user.role === 'OWNER' || user.role === 'PARTNER';
   const ov = clinicData?.overview;
   const deptCards = clinicData?.departmentCards || [];
+  const deptByCode: Record<string, any> = {};
+  for (const d of deptCards) deptByCode[d.code] = d;
 
   const quickShortcuts: Array<{
     key: string;
     label: string;
+    subtitle: string;
+    badge: string;
     tab: string;
     filter?: string;
     mod?: string;
     ownerOnly?: boolean;
     icon: React.ComponentType<any>;
-    color: keyof typeof SHORTCUT_PALETTES;
+    color: keyof typeof SHORTCUT_THEMES;
   }> = [
-    { key: 'add-med', label: 'Add Medicine', tab: 'stock', filter: 'OPEN_ADD', mod: 'STOCK', icon: Plus, color: 'blue' },
-    { key: 'opd', label: 'OPD Visit', tab: 'opd', mod: 'OPD', icon: Stethoscope, color: 'teal' },
-    { key: 'lab', label: 'Lab Tests', tab: 'lab', mod: 'LAB', icon: FlaskConical, color: 'violet' },
-    { key: 'usg', label: 'Ultrasound', tab: 'ultrasound', mod: 'ULTRASOUND', icon: ScanLine, color: 'sky' },
-    { key: 'ot', label: 'Surgery / OT', tab: 'operation', mod: 'OPERATION', icon: Scissors, color: 'rose' },
-    { key: 'svd', label: 'Delivery (SVD)', tab: 'svd', mod: 'SVD', icon: Baby, color: 'pink' },
-    { key: 'neb', label: 'Nebulization', tab: 'nebulization', mod: 'NEBULIZATION', icon: Wind, color: 'cyan' },
-    { key: 'pos', label: 'New POS Sale', tab: 'pos', mod: 'POS', icon: ShoppingCart, color: 'emerald' },
-    { key: 'hist', label: 'Patient History', tab: 'patients', mod: 'PATIENTS', icon: History, color: 'amber' },
-    { key: 'udhaar', label: 'Udhaar Khata', tab: 'udhaar', mod: 'UDHAAR', icon: Wallet, color: 'orange' },
-    { key: 'exp', label: 'Expenses', tab: 'expenses', mod: 'EXPENSES', icon: Handshake, color: 'indigo' },
-    { key: 'staff', label: 'Staff Login', tab: 'owner', filter: 'OPEN_NEW_STAFF', ownerOnly: true, icon: UserPlus, color: 'slate' },
+    {
+      key: 'add-med',
+      label: 'Add Medicine',
+      subtitle: 'Quick Stock',
+      badge: `${kpis.totalActiveMedicines || 0} Items`,
+      tab: 'stock',
+      filter: 'OPEN_ADD',
+      mod: 'STOCK',
+      icon: Plus,
+      color: 'cobalt',
+    },
+    {
+      key: 'opd',
+      label: 'OPD Visit',
+      subtitle: 'Outpatient Rx',
+      badge: `${deptByCode.OPD?.todayCount || 0} Today`,
+      tab: 'opd',
+      mod: 'OPD',
+      icon: Stethoscope,
+      color: 'teal',
+    },
+    {
+      key: 'lab',
+      label: 'Lab Tests',
+      subtitle: 'Pathology',
+      badge: `${deptByCode.LAB?.todayCount || 0} Today`,
+      tab: 'lab',
+      mod: 'LAB',
+      icon: FlaskConical,
+      color: 'violet',
+    },
+    {
+      key: 'usg',
+      label: 'Ultrasound',
+      subtitle: 'USG Scans',
+      badge: `${deptByCode.ULTRASOUND?.todayCount || 0} Today`,
+      tab: 'ultrasound',
+      mod: 'ULTRASOUND',
+      icon: ScanLine,
+      color: 'sky',
+    },
+    {
+      key: 'ot',
+      label: 'Surgery / OT',
+      subtitle: 'Operations',
+      badge: `${deptByCode.OPERATION?.todayCount || 0} Today`,
+      tab: 'operation',
+      mod: 'OPERATION',
+      icon: Scissors,
+      color: 'crimson',
+    },
+    {
+      key: 'svd',
+      label: 'Delivery (SVD)',
+      subtitle: 'Maternity',
+      badge: `${deptByCode.SVD?.todayCount || 0} Today`,
+      tab: 'svd',
+      mod: 'SVD',
+      icon: Baby,
+      color: 'magenta',
+    },
+    {
+      key: 'neb',
+      label: 'Nebulization',
+      subtitle: 'Respiratory',
+      badge: `${deptByCode.NEBULIZATION?.todayCount || 0} Today`,
+      tab: 'nebulization',
+      mod: 'NEBULIZATION',
+      icon: Wind,
+      color: 'amberGold',
+    },
+    {
+      key: 'pos',
+      label: 'New POS Sale',
+      subtitle: 'Fast Counter',
+      badge: fmtShortRs(kpis.todaySales),
+      tab: 'pos',
+      mod: 'POS',
+      icon: ShoppingCart,
+      color: 'leafGreen',
+    },
+    {
+      key: 'hist',
+      label: 'Patient History',
+      subtitle: 'Full Timeline',
+      badge: `${ov?.totalRegisteredPatients || 0} Pts`,
+      tab: 'patients',
+      mod: 'PATIENTS',
+      icon: History,
+      color: 'oceanAqua',
+    },
+    {
+      key: 'udhaar',
+      label: 'Udhaar Khata',
+      subtitle: 'Credit Ledger',
+      badge: fmtShortRs(ov ? ov.totalOutstandingUdhaar : kpis.totalUdhaarReceivable),
+      tab: 'udhaar',
+      mod: 'UDHAAR',
+      icon: Wallet,
+      color: 'terracotta',
+    },
+    {
+      key: 'exp',
+      label: 'Expenses',
+      subtitle: 'Profit & Split',
+      badge: fmtShortRs(ov?.totalMonthlyExpenses || 0),
+      tab: 'expenses',
+      mod: 'EXPENSES',
+      icon: Handshake,
+      color: 'royalPlum',
+    },
+    {
+      key: 'staff',
+      label: 'Staff Login',
+      subtitle: 'Access & Audit',
+      badge: kpis.pendingApprovalsCount > 0 ? `${kpis.pendingApprovalsCount} Req` : 'Owner',
+      tab: 'owner',
+      filter: 'OPEN_NEW_STAFF',
+      ownerOnly: true,
+      icon: UserPlus,
+      color: 'graphite',
+    },
   ].filter((s) => (s.ownerOnly ? isOwner : !s.mod || hasModuleAccess(user, s.mod)));
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* FRONT-TOP 1-Click Multi-Color Quick Access Shortcuts (Mobile + Desktop Front Launcher!) */}
+      {/* FRONT-TOP 1-Click Executive Multi-Color Command Launcher (12 Distinct Colors · Live Metrics · 4 Pro Modes) */}
       <div
         className="surface rounded-2xl p-3.5 sm:p-4 shadow-sm"
         data-testid="quick-access-front-launcher"
         data-shortcut-mode={shortcutMode}
       >
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div className="flex items-center gap-2">
-            <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-600 to-teal-500 text-white inline-flex items-center justify-center shadow-sm">
+          <div className="flex items-center gap-2.5">
+            <span
+              className="w-8 h-8 rounded-xl text-white inline-flex items-center justify-center shadow-md shrink-0"
+              style={{ background: 'linear-gradient(135deg, #2563EB 0%, #0D9488 100%)' }}
+            >
               <Zap className="w-4 h-4" />
             </span>
             <div>
-              <h2 className="text-xs sm:text-sm font-extrabold text-primary-c leading-tight">
-                1-Click Quick Access Shortcuts
+              <h2 className="text-xs sm:text-sm font-extrabold text-primary-c leading-tight tracking-tight">
+                Quick Access Command Center
               </h2>
               <p className="text-[10px] sm:text-[11px] text-muted-c leading-tight">
-                Instant access to all clinic &amp; pharmacy departments
+                12 distinct department modules · Live metrics &amp; 1-tap launch
               </p>
             </div>
           </div>
@@ -311,38 +449,127 @@ export const DashboardView: React.FC<Props> = ({ user, modules, onNavigate, onOp
 
         <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-2.5">
           {quickShortcuts.map((s) => {
-            const pal = SHORTCUT_PALETTES[s.color];
-            const cardCls =
-              shortcutMode === 'vibrant'
-                ? pal.vibrant
-                : shortcutMode === 'pastel'
-                ? pal.pastel
-                : shortcutMode === 'neon'
-                ? pal.neon
-                : 'surface-2 text-primary-c border border-c hover:border-current';
+            const th = SHORTCUT_THEMES[s.color];
 
-            const iconWrapCls =
-              shortcutMode === 'vibrant'
-                ? 'bg-white/20 text-white'
-                : shortcutMode === 'pastel'
-                ? pal.pastelIcon
+            const cardStyle: React.CSSProperties =
+              shortcutMode === 'executive'
+                ? {
+                    background: th.grad,
+                    boxShadow: `0 6px 18px -6px ${th.glowHex}, inset 0 1px 0 rgba(255,255,255,0.28)`,
+                  }
+                : shortcutMode === 'glass'
+                ? {
+                    borderTopWidth: '3px',
+                    borderTopColor: th.accentHex,
+                    boxShadow: `0 4px 14px -6px ${th.glowHex}`,
+                  }
                 : shortcutMode === 'neon'
-                ? pal.neonIcon
-                : pal.cleanIcon;
+                ? {
+                    background: th.neonBg,
+                    border: `1.5px solid ${th.accentHex}`,
+                    boxShadow: `0 0 16px -4px ${th.glowHex}`,
+                  }
+                : {
+                    background: th.softBg,
+                    border: `1px solid ${th.softBorder}`,
+                  };
+
+            const iconStyle: React.CSSProperties =
+              shortcutMode === 'executive'
+                ? {
+                    background: 'rgba(255,255,255,0.20)',
+                    border: '1px solid rgba(255,255,255,0.32)',
+                    color: '#ffffff',
+                  }
+                : shortcutMode === 'neon'
+                ? {
+                    background: th.softBg,
+                    border: `1px solid ${th.accentHex}`,
+                    color: '#ffffff',
+                    boxShadow: `0 0 12px ${th.glowHex}`,
+                  }
+                : {
+                    background: th.grad,
+                    color: '#ffffff',
+                    boxShadow: `0 4px 10px -2px ${th.glowHex}`,
+                  };
+
+            const isDarkCard = shortcutMode === 'executive' || shortcutMode === 'neon';
 
             return (
               <button
                 key={s.key}
                 type="button"
                 onClick={() => onNavigate(s.tab, s.filter)}
-                className={`rounded-xl px-2 py-2.5 sm:px-3 sm:py-3 flex flex-col items-center justify-center gap-1.5 text-center transition-all hover:scale-[1.02] active:scale-[0.98] ${cardCls}`}
+                style={cardStyle}
+                className={`group relative overflow-hidden rounded-2xl p-2.5 sm:p-3 text-left flex flex-col justify-between gap-2 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] ${
+                  shortcutMode === 'glass' ? 'surface border border-c' : ''
+                }`}
               >
-                <span className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl inline-flex items-center justify-center shrink-0 shadow-sm ${iconWrapCls}`}>
-                  <s.icon className="w-4 h-4 sm:w-5 sm:h-5" />
-                </span>
-                <span className="text-[11px] sm:text-xs font-extrabold leading-tight line-clamp-1">
-                  {s.label}
-                </span>
+                {/* Ambient Luxury Top-Right Shimmer Orb */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-5 -right-5 w-16 h-16 rounded-full opacity-25 transition-transform duration-300 group-hover:scale-125"
+                  style={{
+                    background: isDarkCard
+                      ? 'radial-gradient(circle, rgba(255,255,255,0.85) 0%, transparent 70%)'
+                      : `radial-gradient(circle, ${th.accentHex} 0%, transparent 70%)`,
+                  }}
+                />
+
+                {/* Top Row: Frosted Icon Pod + Live Metric Pill */}
+                <div className="relative z-10 flex items-center justify-between gap-1 w-full">
+                  <span
+                    className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl inline-flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105"
+                    style={iconStyle}
+                  >
+                    <s.icon className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                  </span>
+                  <span
+                    className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold tracking-tight truncate max-w-[78px]"
+                    style={
+                      isDarkCard
+                        ? {
+                            background: 'rgba(255,255,255,0.18)',
+                            color: '#ffffff',
+                            border: '1px solid rgba(255,255,255,0.22)',
+                          }
+                        : {
+                            background: th.softBg,
+                            color: th.accentHex,
+                            border: `1px solid ${th.softBorder}`,
+                          }
+                    }
+                  >
+                    {s.badge}
+                  </span>
+                </div>
+
+                {/* Bottom Row: Title + Subtitle / Mobile Live Metric */}
+                <div className="relative z-10 w-full">
+                  <div className="flex items-center justify-between gap-1">
+                    <span
+                      className={`text-[11px] sm:text-xs font-extrabold leading-tight truncate ${
+                        isDarkCard ? 'text-white' : 'text-primary-c'
+                      }`}
+                    >
+                      {s.label}
+                    </span>
+                    <ArrowUpRight
+                      className={`hidden sm:block w-3.5 h-3.5 shrink-0 opacity-60 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100 ${
+                        isDarkCard ? 'text-white' : 'text-muted-c'
+                      }`}
+                    />
+                  </div>
+                  <div
+                    className={`text-[9.5px] sm:text-[10px] font-semibold leading-tight mt-0.5 truncate ${
+                      isDarkCard ? 'text-white/80' : 'text-muted-c'
+                    }`}
+                  >
+                    <span className="sm:hidden">{s.badge}</span>
+                    <span className="hidden sm:inline">{s.subtitle}</span>
+                  </div>
+                </div>
               </button>
             );
           })}

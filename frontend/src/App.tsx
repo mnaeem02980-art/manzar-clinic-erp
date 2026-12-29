@@ -334,7 +334,7 @@ export function App() {
       </div>
 
       <nav
-        className="mt-2.5 flex-1 min-h-0 space-y-2.5 overflow-y-auto overscroll-contain pr-1 pb-4"
+        className="mt-2 flex-1 min-h-0 space-y-2 overflow-y-auto overscroll-contain pr-1 pb-6"
         style={{ WebkitOverflowScrolling: 'touch' }}
         aria-label="Main Navigation"
       >
@@ -343,7 +343,7 @@ export function App() {
           if (items.length === 0) return null;
           return (
             <div key={sec}>
-              <div className="text-[10px] font-bold uppercase tracking-wider opacity-55 px-2.5 mb-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider opacity-55 px-2.5 mb-0.5">
                 {sec}
               </div>
               <div className="space-y-0.5">
@@ -427,7 +427,7 @@ export function App() {
           <div className="fixed inset-0 z-50 lg:hidden flex h-dvh">
             <aside
               data-testid="mobile-nav-drawer"
-              className="w-72 max-w-[84vw] sidebar-bg h-full flex flex-col shadow-2xl relative overflow-hidden"
+              className="w-[290px] max-w-[85vw] sidebar-bg h-full flex flex-col shadow-2xl relative overflow-hidden"
             >
               <button
                 type="button"

@@ -1390,8 +1390,8 @@ export async function firebaseApiRequest(
     assertRole(user, ['OWNER']);
     const uid = qp.get('userId');
     let logs = await getAllDocs(db, 'audit_logs');
-    if (uid && uid !== 'ALL') logs = logs.filter((l) => l.user_id === Number(uid));
-    logs.sort((a, b) => b.id - a.id);
+    if (uid && uid !== 'ALL') logs = logs.filter((l) => Number(l.user_id) === Number(uid));
+    logs = [...logs].sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
     return { logs: logs.slice(0, Number(qp.get('limit')) || 120) };
   }
 
@@ -3235,18 +3235,21 @@ export async function firebaseApiRequest(
     const invMap = new Map(invs.map((i) => [i.id, i]));
     const userMap = new Map(users.map((u) => [u.id, u.full_name]));
     const records = sis
-      .filter((s) => ctrlIds.has(s.medicine_id) && invMap.get(s.invoice_id)?.payment_status !== 'CANCELLED')
+      .filter((s) => {
+        const inv = invMap.get(s.invoice_id);
+        return Boolean(inv && ctrlIds.has(s.medicine_id) && inv.payment_status !== 'CANCELLED');
+      })
       .map((s) => {
         const inv = invMap.get(s.invoice_id)!;
         return {
-          sale_date: inv.sale_date,
-          invoice_no: inv.invoice_no,
-          customer_name: inv.customer_name,
-          customer_phone: inv.customer_phone,
-          medicine_name: s.medicine_name_snapshot,
-          batch_no: s.batch_no_snapshot,
-          qty_input: s.qty_input,
-          sell_unit: s.sell_unit,
+          sale_date: inv.sale_date || '',
+          invoice_no: inv.invoice_no || '',
+          customer_name: inv.customer_name || 'Walk-in Customer',
+          customer_phone: inv.customer_phone || '',
+          medicine_name: s.medicine_name_snapshot || '',
+          batch_no: s.batch_no_snapshot || '',
+          qty_input: s.qty_input || 0,
+          sell_unit: s.sell_unit || 'BASE',
           staff_name: userMap.get(inv.created_by) || '',
         };
       });
