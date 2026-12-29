@@ -50,24 +50,24 @@ export const DisplayModeButton: React.FC<Props> = ({ theme, onThemeChange }) => 
           onClick={handleOneClickCycle}
           aria-label="Change Display Mode"
           title="1-Click Complete Color Change (Cycles all 10 Light & Dark Display Modes)"
-          className="btn-accent px-3 py-1.5 text-xs font-bold inline-flex items-center gap-2 active:scale-[0.98]"
+          className="btn-accent px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold inline-flex items-center gap-1.5 sm:gap-2 active:scale-[0.98]"
         >
           <span
-            className="w-4 h-4 rounded-full border-2 border-white/80 shrink-0 shadow-sm"
+            className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full border-2 border-white/80 shrink-0 shadow-sm"
             style={{
               background: `linear-gradient(135deg, ${current.swatch} 50%, ${current.sidebarSwatch} 50%)`,
             }}
           />
           {current.mode === 'Dark' ? (
-            <Moon className="w-3.5 h-3.5 shrink-0" />
+            <Moon className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
           ) : (
-            <Sun className="w-3.5 h-3.5 shrink-0" />
+            <Sun className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
           )}
           <span className="whitespace-nowrap">
             <span className="hidden sm:inline">Display Mode: </span>
             <span className="underline decoration-white/50">{current.shortName}</span>
           </span>
-          <span className="bg-black/20 px-1.5 py-0.5 rounded-md text-[10px] font-extrabold">
+          <span className="hidden sm:inline bg-black/20 px-1.5 py-0.5 rounded-md text-[10px] font-extrabold">
             {current.num}/10
           </span>
         </button>

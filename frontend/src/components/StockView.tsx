@@ -1312,18 +1312,18 @@ export const StockView: React.FC<Props> = ({
 
       {/* Add Medicine Modal (3 Clear Numbered Slots + Auto Staff Tagging + Duplicate Guard!) */}
       {showAddMed && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto overscroll-contain">
-          <form onSubmit={handleAddMedicine} className="surface rounded-3xl max-w-2xl w-full p-5 sm:p-6 space-y-4 my-6">
-            <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="fixed inset-0 bg-black/55 backdrop-blur-sm z-50 flex items-center justify-center p-2 sm:p-4">
+          <form onSubmit={handleAddMedicine} className="surface rounded-2xl sm:rounded-3xl max-w-2xl w-full max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-4 sm:px-6 py-3.5 border-b border-c flex flex-wrap items-center justify-between gap-2 shrink-0">
               <div>
                 <h3 className="text-base font-extrabold text-primary-c">Add New Medicine</h3>
                 <p className="text-[11px] text-muted-c mt-0.5">
-                  Bas neeche 3 slots fill karein — medicine khud-ba-khud <strong>A–Z (By Name)</strong> aur <strong>Entry Date</strong> par save ho jati hai!
+                  3 slots fill karein — medicine khud <strong>A–Z</strong> aur <strong>Entry Date</strong> par save ho jati hai!
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                <span className="badge-accent px-2.5 py-1 rounded-full text-[11px] font-bold inline-flex items-center gap-1">
-                  <UserCheck className="w-3.5 h-3.5" /> Auto-Tagged: {user.fullName}
+                <span className="badge-accent px-2.5 py-1 rounded-full text-[10px] sm:text-[11px] font-bold inline-flex items-center gap-1">
+                  <UserCheck className="w-3.5 h-3.5" /> {user.fullName}
                 </span>
                 <button type="button" onClick={() => { setShowAddMed(false); setModalError(''); }} className="surface-2 px-2.5 py-1 rounded-lg text-xs font-bold text-muted-c">
                   Close
@@ -1331,6 +1331,7 @@ export const StockView: React.FC<Props> = ({
               </div>
             </div>
 
+            <div className="p-4 sm:p-6 overflow-y-auto overscroll-contain flex-1 space-y-4">
             {modalError && (
               <div role="alert" className="p-3 rounded-xl bg-red-500/15 border border-red-500/40 text-red-600 text-xs font-bold flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
@@ -1623,8 +1624,9 @@ export const StockView: React.FC<Props> = ({
                 </div>
               </div>
             </div>
+            </div>
 
-            <div className="flex justify-end gap-2">
+            <div className="px-4 sm:px-6 py-3 border-t border-c flex justify-end gap-2 shrink-0 surface">
               <button type="button" disabled={saving} onClick={() => { setShowAddMed(false); setModalError(''); }} className="surface-2 px-4 py-2 rounded-xl text-xs font-bold">
                 Cancel
               </button>

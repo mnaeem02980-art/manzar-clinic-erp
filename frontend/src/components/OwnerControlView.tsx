@@ -374,7 +374,7 @@ export const OwnerControlView: React.FC<Props> = ({
               onClick={() => setShowNewStaff(true)}
               className="btn-accent px-3 py-1.5 rounded-xl font-bold inline-flex items-center gap-1"
             >
-              <UserPlus className="w-3.5 h-3.5" /> + Create Staff Login
+              <UserPlus className="w-3.5 h-3.5" /> Create Staff Login
             </button>
           </div>
 

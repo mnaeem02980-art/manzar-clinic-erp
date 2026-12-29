@@ -18,9 +18,10 @@ const DEMO_USERS = [
 ];
 
 export const LoginView: React.FC<Props> = ({ theme, onThemeChange, onLoginSuccess }) => {
-  const [username, setUsername] = useState('owner');
-  const [password, setPassword] = useState('Owner@123');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
+  const [showQuickFill, setShowQuickFill] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -167,31 +168,35 @@ export const LoginView: React.FC<Props> = ({ theme, onThemeChange, onLoginSucces
             </button>
           </form>
 
-          {/* Quick-fill Test Account Cards */}
-          <div className="mt-6 pt-5 border-t border-c">
-            <div className="text-xs font-semibold text-muted-c uppercase tracking-wide mb-2.5">
-              Quick-Fill Test Accounts (RBAC Testing)
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {DEMO_USERS.map((d) => (
-                <button
-                  key={d.user}
-                  type="button"
-                  onClick={() => {
-                    setUsername(d.user);
-                    setPassword(d.pass);
-                    setError('');
-                  }}
-                  className="surface-2 rounded-xl p-2.5 text-left hover:border-current transition-colors"
-                >
-                  <div className="text-xs font-bold text-primary-c">{d.label}</div>
-                  <div className="text-[11px] font-mono text-muted-c mt-0.5">
-                    {d.user} / {d.pass}
-                  </div>
-                  <div className="text-[10px] text-secondary-c mt-1">{d.badge}</div>
-                </button>
-              ))}
-            </div>
+          {/* Collapsible Quick-Fill Test Accounts (Hidden by default for real clinic privacy!) */}
+          <div className="mt-6 pt-4 border-t border-c">
+            <button
+              type="button"
+              onClick={() => setShowQuickFill((v) => !v)}
+              className="text-xs font-semibold text-muted-c hover:text-primary-c transition-colors"
+            >
+              {showQuickFill ? 'Hide Quick-Fill Role Accounts ▲' : 'Staff / Role Quick-Fill Helper (Testing) ▼'}
+            </button>
+            {showQuickFill && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-2.5">
+                {DEMO_USERS.map((d) => (
+                  <button
+                    key={d.user}
+                    type="button"
+                    onClick={() => {
+                      setUsername(d.user);
+                      setPassword(d.pass);
+                      setError('');
+                    }}
+                    className="surface-2 rounded-xl p-2.5 text-left hover:border-current transition-colors"
+                  >
+                    <div className="text-xs font-bold text-primary-c">{d.label}</div>
+                    <div className="text-[11px] font-mono text-muted-c mt-0.5">@{d.user}</div>
+                    <div className="text-[10px] text-secondary-c mt-1">{d.badge}</div>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>

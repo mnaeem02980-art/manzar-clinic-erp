@@ -315,7 +315,7 @@ export const PatientHistoryView: React.FC<Props> = ({
             className="btn-accent px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5"
           >
             <UserPlus className="w-4 h-4" />
-            + Register New Patient
+            Register New Patient
           </button>
         </div>
       )}

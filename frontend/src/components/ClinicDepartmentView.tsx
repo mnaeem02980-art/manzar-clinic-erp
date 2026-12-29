@@ -76,32 +76,32 @@ const DEPT_TITLES: Record<ClinicDepartment, { title: string; subtitle: string; a
   OPD: {
     title: 'OPD Management (Outpatient Department)',
     subtitle: 'OPD parchi, symptoms, diagnosis, structured Rx (Medicine, Dose, Duration), auto-loaded previous visits aur fees record.',
-    addLabel: '+ New OPD Visit / Parchi',
+    addLabel: 'New OPD Visit / Parchi',
   },
   LAB: {
     title: 'Laboratory Management',
     subtitle: 'Daily, weekly & monthly lab patients, multi-test charges, individual test results aur complete lab revenue reports.',
-    addLabel: '+ New Lab Test Entry',
+    addLabel: 'New Lab Test Entry',
   },
   ULTRASOUND: {
     title: 'Ultrasound Management',
     subtitle: 'Daily & monthly ultrasound counts, scan types, findings/impression, fees, received/due aur printable USG reports.',
-    addLabel: '+ New Ultrasound Scan',
+    addLabel: 'New Ultrasound Scan',
   },
   OPERATION: {
     title: 'Operation / Surgery Management',
     subtitle: 'Complete patient surgical records, CNIC, operation type, agreed charges, received & remaining Udhaar balance.',
-    addLabel: '+ New Operation / Surgery',
+    addLabel: 'New Operation / Surgery',
   },
   SVD: {
     title: 'Normal Delivery (SVD) Management',
     subtitle: 'Spontaneous Vaginal Delivery (SVD) maternity records, mother CNIC, baby details, daily/weekly/monthly delivery count & revenue.',
-    addLabel: '+ New Normal Delivery (SVD)',
+    addLabel: 'New Normal Delivery (SVD)',
   },
   NEBULIZATION: {
     title: 'Nebulization Management',
     subtitle: 'Daily nebulization patients, sessions count, solution used, per-session fee aur daily/monthly reports.',
-    addLabel: '+ New Nebulization Session',
+    addLabel: 'New Nebulization Session',
   },
 };
 

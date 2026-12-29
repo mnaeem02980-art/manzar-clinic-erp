@@ -384,10 +384,11 @@ export function App() {
               />
               <div className="min-w-0">
                 <h1 className="text-xs sm:text-base font-extrabold text-primary-c truncate">
-                  {clinic?.name || 'Manzar General Clinic & Maternity Home'}
+                  <span className="sm:hidden">Manzar Clinic ERP</span>
+                  <span className="hidden sm:inline">{clinic?.name || 'Manzar General Clinic & Maternity Home'}</span>
                 </h1>
                 <div className="text-[10px] sm:text-[11px] text-muted-c truncate">
-                  {clinic?.address || 'Ahmedpur Sial'} · Complete Clinic, Maternity &amp; Pharmacy ERP
+                  {clinic?.address || 'Ahmedpur Sial'} <span className="hidden sm:inline">· Complete Clinic, Maternity &amp; Pharmacy ERP</span>
                 </div>
               </div>
             </div>

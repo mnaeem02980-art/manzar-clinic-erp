@@ -453,7 +453,7 @@ export const DashboardView: React.FC<Props> = ({ user, modules, onNavigate, onOp
               className="btn-accent rounded-xl p-3 flex flex-col items-center gap-1.5 shadow-sm"
             >
               <Plus className="w-5 h-5" />
-              <span className="text-xs font-bold">+ Add Medicine</span>
+              <span className="text-xs font-bold">Add Medicine</span>
             </button>
           )}
           {[
@@ -483,7 +483,7 @@ export const DashboardView: React.FC<Props> = ({ user, modules, onNavigate, onOp
               className="surface-2 rounded-xl p-3 flex flex-col items-center gap-1.5 border-dashed hover:border-current transition-colors"
             >
               <UserPlus className="w-5 h-5" style={{ color: 'var(--accent)' }} />
-              <span className="text-xs font-bold text-primary-c">+ Staff Login</span>
+              <span className="text-xs font-bold text-primary-c">Staff Login</span>
             </button>
           )}
         </div>

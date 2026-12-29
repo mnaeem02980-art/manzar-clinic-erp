@@ -268,7 +268,7 @@ export const ExpensesProfitView: React.FC<Props> = ({ user }) => {
             className="btn-accent px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5"
           >
             <Plus className="w-4 h-4" />
-            + Record Clinic Expense
+            Record Clinic Expense
           </button>
         </div>
       </div>
