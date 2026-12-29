@@ -1,12 +1,33 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const BUILD_VERSION = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+const OUT_DIR = path.resolve(__dirname, 'dist');
 
 export default defineConfig({
   root: path.resolve(__dirname, 'frontend'),
-  plugins: [react()],
+  define: {
+    __APP_BUILD_VERSION__: JSON.stringify(BUILD_VERSION),
+  },
+  plugins: [
+    react(),
+    {
+      name: 'write-version-json',
+      closeBundle() {
+        if (fs.existsSync(OUT_DIR)) {
+          fs.writeFileSync(
+            path.join(OUT_DIR, 'version.json'),
+            JSON.stringify({ version: BUILD_VERSION, builtAt: new Date().toISOString() }, null, 2),
+            'utf8'
+          );
+        }
+      },
+    },
+  ],
   build: {
-    outDir: path.resolve(__dirname, 'dist'),
+    outDir: OUT_DIR,
     emptyOutDir: true,
     chunkSizeWarningLimit: 750,
     rollupOptions: {

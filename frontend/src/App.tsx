@@ -22,6 +22,7 @@ import {
   Handshake,
   KeyRound,
   CheckCircle2,
+  RefreshCw,
 } from 'lucide-react';
 import {
   apiRequest,
@@ -33,7 +34,13 @@ import {
   type ClinicInfo,
   type ModuleItem,
 } from './lib/api';
-import { subscribeCloudSync } from './lib/firebaseEngine';
+import { subscribeCloudSync, subscribeCloudDataChange } from './lib/firebaseEngine';
+import {
+  APP_BUILD_VERSION,
+  forceAppUpdateNow,
+  isUserEditingForm,
+  startLiveVersionWatcher,
+} from './lib/liveUpdater';
 import { applyThemeDom, getSavedTheme } from './themes';
 import { DisplayModeButton } from './components/DisplayModeButton';
 import { PrintProvider } from './lib/printContext';
@@ -106,12 +113,37 @@ export function App() {
   const [passSaving, setPassSaving] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   const [pendingSync, setPendingSync] = useState(0);
+  const [updateAvailable, setUpdateAvailable] = useState<string | null>(null);
+  const [liveSyncRev, setLiveSyncRev] = useState(0);
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
   const themeSaveTimer = useRef<number | null>(null);
   const mainScrollRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
+    return startLiveVersionWatcher((nextVer) => setUpdateAvailable(nextVer));
+  }, []);
+
+  useEffect(() => {
     if (!isFirebaseCloudMode()) return;
-    return subscribeCloudSync(setPendingSync);
+    const unsubPending = subscribeCloudSync(setPendingSync);
+    const unsubData = subscribeCloudDataChange((colName) => {
+      if (colName === 'settings') {
+        apiRequest<{ clinic: ClinicInfo }>('/api/auth/me')
+          .then((res) => {
+            if (res?.clinic) setClinic(res.clinic);
+          })
+          .catch(() => {});
+      }
+      // Refresh active screen smoothly when remote Laptop/Mobile data updates (never interrupt typing or POS cart!)
+      if (activeTabRef.current !== 'pos' && !isUserEditingForm()) {
+        setLiveSyncRev((r) => r + 1);
+      }
+    });
+    return () => {
+      unsubPending();
+      unsubData();
+    };
   }, []);
 
   useEffect(() => {
@@ -400,6 +432,18 @@ export function App() {
         </button>
         <button
           type="button"
+          onClick={() => forceAppUpdateNow()}
+          className="nav-item text-emerald-300 hover:text-white hover:bg-emerald-500/20"
+          title="Clear mobile cache and sync latest app build"
+        >
+          <RefreshCw className="w-4 h-4 shrink-0" />
+          <span className="truncate flex-1">Sync &amp; Update App</span>
+          <span className="text-[9px] font-mono opacity-65 shrink-0">
+            {APP_BUILD_VERSION === 'dev' ? 'DEV' : `v${APP_BUILD_VERSION.slice(4, 12)}`}
+          </span>
+        </button>
+        <button
+          type="button"
           onClick={handleLogout}
           className="nav-item text-rose-300 hover:text-white hover:bg-rose-500/20"
         >
@@ -480,6 +524,19 @@ export function App() {
             </div>
           </header>
 
+          {updateAvailable && (
+            <div className="shrink-0 bg-emerald-600 text-white px-3 py-2 flex items-center justify-between gap-2 text-xs font-bold shadow">
+              <span className="truncate">Naya Clinic ERP Update live aa gaya hai — abhi update karein!</span>
+              <button
+                type="button"
+                onClick={() => forceAppUpdateNow(updateAvailable)}
+                className="px-3 py-1 rounded-lg bg-white text-emerald-700 font-extrabold shrink-0 inline-flex items-center gap-1"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Update Now
+              </button>
+            </div>
+          )}
+
           <main
             ref={mainScrollRef}
             className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-2.5 sm:p-4"
@@ -489,9 +546,10 @@ export function App() {
                 activeTab === 'pos' ? 'lg:h-full' : ''
               }`}
             >
-              <ModuleErrorBoundary activeKey={activeTab}>
+              <ModuleErrorBoundary activeKey={`${activeTab}-${liveSyncRev}`}>
                 {activeTab === 'dashboard' && (
                   <DashboardView
+                    key={`dash-${liveSyncRev}`}
                     user={user}
                     modules={modules}
                     onNavigate={handleNavigate}
@@ -499,9 +557,10 @@ export function App() {
                   />
                 )}
                 {activeTab === 'pos' && <PosView user={user} onNavigate={handleNavigate} />}
-                {activeTab === 'today-sold' && <TodaySoldView user={user} />}
+                {activeTab === 'today-sold' && <TodaySoldView key={`sold-${liveSyncRev}`} user={user} />}
                 {activeTab === 'stock' && (
                   <StockView
+                    key={`stock-${liveSyncRev}`}
                     user={user}
                     initialFilter={stockFilter}
                     autoOpenAdd={autoOpenAddMed}
@@ -509,36 +568,37 @@ export function App() {
                   />
                 )}
                 {activeTab === 'patients' && (
-                  <PatientHistoryView user={user} initialPatientId={selectedPatientId} />
+                  <PatientHistoryView key={`pat-${liveSyncRev}`} user={user} initialPatientId={selectedPatientId} />
                 )}
                 {activeTab === 'opd' && (
-                  <ClinicDepartmentView user={user} department="OPD" onOpenPatientHistory={handleOpenPatientHistory} />
+                  <ClinicDepartmentView key={`opd-${liveSyncRev}`} user={user} department="OPD" onOpenPatientHistory={handleOpenPatientHistory} />
                 )}
                 {activeTab === 'lab' && (
-                  <ClinicDepartmentView user={user} department="LAB" onOpenPatientHistory={handleOpenPatientHistory} />
+                  <ClinicDepartmentView key={`lab-${liveSyncRev}`} user={user} department="LAB" onOpenPatientHistory={handleOpenPatientHistory} />
                 )}
                 {activeTab === 'ultrasound' && (
-                  <ClinicDepartmentView user={user} department="ULTRASOUND" onOpenPatientHistory={handleOpenPatientHistory} />
+                  <ClinicDepartmentView key={`usg-${liveSyncRev}`} user={user} department="ULTRASOUND" onOpenPatientHistory={handleOpenPatientHistory} />
                 )}
                 {activeTab === 'operation' && (
-                  <ClinicDepartmentView user={user} department="OPERATION" onOpenPatientHistory={handleOpenPatientHistory} />
+                  <ClinicDepartmentView key={`ot-${liveSyncRev}`} user={user} department="OPERATION" onOpenPatientHistory={handleOpenPatientHistory} />
                 )}
                 {activeTab === 'svd' && (
-                  <ClinicDepartmentView user={user} department="SVD" onOpenPatientHistory={handleOpenPatientHistory} />
+                  <ClinicDepartmentView key={`svd-${liveSyncRev}`} user={user} department="SVD" onOpenPatientHistory={handleOpenPatientHistory} />
                 )}
                 {activeTab === 'nebulization' && (
-                  <ClinicDepartmentView user={user} department="NEBULIZATION" onOpenPatientHistory={handleOpenPatientHistory} />
+                  <ClinicDepartmentView key={`neb-${liveSyncRev}`} user={user} department="NEBULIZATION" onOpenPatientHistory={handleOpenPatientHistory} />
                 )}
                 {activeTab === 'udhaar' && (
-                  <UdhaarView user={user} onOpenPatientHistory={handleOpenPatientHistory} />
+                  <UdhaarView key={`udh-${liveSyncRev}`} user={user} onOpenPatientHistory={handleOpenPatientHistory} />
                 )}
                 {activeTab === 'expenses' && (
-                  <ExpensesProfitView user={user} />
+                  <ExpensesProfitView key={`exp-${liveSyncRev}`} user={user} />
                 )}
-                {activeTab === 'purchases' && <PurchasesView user={user} />}
-                {activeTab === 'reports' && <ReportsView user={user} />}
+                {activeTab === 'purchases' && <PurchasesView key={`pur-${liveSyncRev}`} user={user} />}
+                {activeTab === 'reports' && <ReportsView key={`rep-${liveSyncRev}`} user={user} />}
                 {activeTab === 'owner' && user.role === 'OWNER' && (
                   <OwnerControlView
+                    key={`own-${liveSyncRev}`}
                     modules={modules}
                     autoOpenNewStaff={autoOpenNewStaff}
                     onAutoOpenConsumed={() => setAutoOpenNewStaff(false)}

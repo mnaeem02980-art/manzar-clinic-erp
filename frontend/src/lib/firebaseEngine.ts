@@ -129,6 +129,27 @@ let clinicSettingsCache: Record<string, any> | null = null;
 let clinicSettingsPromise: Promise<Record<string, any>> | null = null;
 let prewarmStarted = false;
 
+const cloudDataListeners = new Set<(colName: string) => void>();
+let cloudChangeTimer: ReturnType<typeof setTimeout> | null = null;
+let lastChangedCol = '';
+
+export function subscribeCloudDataChange(cb: (colName: string) => void): () => void {
+  cloudDataListeners.add(cb);
+  return () => {
+    cloudDataListeners.delete(cb);
+  };
+}
+
+function emitCloudDataChange(colName: string) {
+  if (cloudDataListeners.size === 0) return;
+  lastChangedCol = colName;
+  if (cloudChangeTimer) clearTimeout(cloudChangeTimer);
+  cloudChangeTimer = setTimeout(() => {
+    const c = lastChangedCol;
+    for (const cb of cloudDataListeners) cb(c);
+  }, 450);
+}
+
 async function getAllDocs<T = Record<string, any>>(db: Firestore, colName: string): Promise<T[]> {
   const cached = colCache.get(colName);
   if (cached) return cached as T[];
@@ -147,6 +168,9 @@ async function getAllDocs<T = Record<string, any>>(db: Firestore, colName: strin
           resolved = true;
           colPromises.delete(colName);
           resolve(rows);
+        } else if (!snap.metadata.hasPendingWrites && !snap.metadata.fromCache) {
+          // Live remote update from another device (Laptop <-> Mobile)!
+          emitCloudDataChange(colName);
         }
       },
       () => {
@@ -330,7 +354,12 @@ async function ensureSeeded(db: Firestore): Promise<void> {
         seededDone = true;
         // Keep clinic settings live-synced in background
         onSnapshot(markerRef, (s) => {
-          if (s.exists()) clinicSettingsCache = s.data() as Record<string, any>;
+          if (s.exists()) {
+            clinicSettingsCache = s.data() as Record<string, any>;
+            if (!s.metadata.hasPendingWrites && !s.metadata.fromCache) {
+              emitCloudDataChange('settings');
+            }
+          }
         });
         return;
       }
@@ -342,7 +371,12 @@ async function ensureSeeded(db: Firestore): Promise<void> {
       clinicSettingsCache = marker.data() as Record<string, any>;
       seededDone = true;
       onSnapshot(markerRef, (s) => {
-        if (s.exists()) clinicSettingsCache = s.data() as Record<string, any>;
+        if (s.exists()) {
+          clinicSettingsCache = s.data() as Record<string, any>;
+          if (!s.metadata.hasPendingWrites && !s.metadata.fromCache) {
+            emitCloudDataChange('settings');
+          }
+        }
       });
       return;
     }
