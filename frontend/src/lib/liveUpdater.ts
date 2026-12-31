@@ -4,6 +4,29 @@ export const APP_BUILD_VERSION: string =
 let swReadyFlag = false;
 const swReadyListeners = new Set<(ready: boolean) => void>();
 
+let reachableFlag: boolean = typeof navigator !== 'undefined' ? navigator.onLine : true;
+const reachabilityListeners = new Set<(online: boolean) => void>();
+
+export function isNetworkReachable(): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+  return reachableFlag;
+}
+
+export function setNetworkReachable(online: boolean): void {
+  const next = typeof navigator !== 'undefined' && !navigator.onLine ? false : online;
+  if (next === reachableFlag) return;
+  reachableFlag = next;
+  for (const cb of reachabilityListeners) cb(next);
+}
+
+export function subscribeNetworkReachability(cb: (online: boolean) => void): () => void {
+  reachabilityListeners.add(cb);
+  cb(isNetworkReachable());
+  return () => {
+    reachabilityListeners.delete(cb);
+  };
+}
+
 export function subscribeOfflineReady(cb: (ready: boolean) => void): () => void {
   swReadyListeners.add(cb);
   cb(swReadyFlag);
@@ -17,6 +40,38 @@ function setSwReady(v: boolean) {
   for (const cb of swReadyListeners) cb(v);
 }
 
+/**
+ * Real internet reachability probe (detects dead Wi-Fi / router with no internet
+ * even when browser reports navigator.onLine === true!).
+ */
+export async function probeRealInternet(): Promise<boolean> {
+  if (typeof window === 'undefined') return true;
+  if (!navigator.onLine) {
+    setNetworkReachable(false);
+    return false;
+  }
+  if (APP_BUILD_VERSION === 'dev') {
+    setNetworkReachable(true);
+    return true;
+  }
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 2200);
+  try {
+    const res = await fetch(`/version.json?p=${Date.now()}`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    window.clearTimeout(timer);
+    const ok = res.ok;
+    setNetworkReachable(ok);
+    return ok;
+  } catch {
+    window.clearTimeout(timer);
+    setNetworkReachable(false);
+    return false;
+  }
+}
+
 export function registerOfflineServiceWorker(): void {
   if (typeof window === 'undefined') return;
 
@@ -25,42 +80,88 @@ export function registerOfflineServiceWorker(): void {
     navigator.storage.persist().catch(() => {});
   }
 
+  // Keep reachability listener synced with browser online/offline events immediately
+  window.addEventListener('offline', () => setNetworkReachable(false));
+  window.addEventListener('online', () => {
+    setNetworkReachable(true);
+    probeRealInternet().catch(() => {});
+  });
+
   if (!('serviceWorker' in navigator)) return;
-  if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+  if (
+    window.location.protocol !== 'https:' &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1'
+  ) {
     return;
   }
   // In Vite dev mode, skip SW so HMR stays clean
   if (APP_BUILD_VERSION === 'dev') return;
 
-  window.addEventListener('load', () => {
-    navigator.serviceWorker
-      .register('/sw.js', { updateViaCache: 'none' })
-      .then((reg) => {
-        if (reg.active) setSwReady(true);
-        reg.addEventListener('updatefound', () => {
-          const installing = reg.installing;
-          if (!installing) return;
-          installing.addEventListener('statechange', () => {
-            if (installing.state === 'installed' || installing.state === 'activated') {
-              setSwReady(true);
-              if (navigator.serviceWorker.controller) {
-                installing.postMessage({ type: 'SKIP_WAITING' });
-              }
-            }
-          });
-        });
-        // Check for SW updates whenever internet returns
-        window.addEventListener('online', () => {
-          reg.update().catch(() => {});
-        });
-      })
-      .catch(() => {
-        // Ignore if browser restricts SW (e.g. private iframe)
-      });
+  // REGISTER IMMEDIATELY (and hook into early inline registration from index.html!)
+  const querySwCacheStatus = (worker?: ServiceWorker | null) => {
+    try {
+      const target = worker || navigator.serviceWorker.controller;
+      if (target) {
+        target.postMessage({ type: 'GET_OFFLINE_STATUS' });
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  navigator.serviceWorker.addEventListener('message', (event) => {
+    if (event.data && event.data.type === 'OFFLINE_CACHE_STATUS') {
+      setSwReady(Boolean(event.data.ready));
+    }
   });
 
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    querySwCacheStatus(navigator.serviceWorker.controller);
+  });
+
+  // Also verify Cache Storage directly on boot (handles returning offline opens immediately!)
+  if ('caches' in window) {
+    window.caches
+      .open(`manzar-erp-offline-${APP_BUILD_VERSION}`)
+      .then((c) => c.keys())
+      .then((keys) => {
+        if (keys.length >= 9) setSwReady(true);
+      })
+      .catch(() => {});
+  }
+
+  navigator.serviceWorker
+    .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+    .then((reg) => {
+      if (reg.waiting) {
+        reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+      }
+      if (reg.active) {
+        querySwCacheStatus(reg.active);
+      }
+      reg.addEventListener('updatefound', () => {
+        const installing = reg.installing;
+        if (!installing) return;
+        installing.addEventListener('statechange', () => {
+          if (installing.state === 'installed') {
+            installing.postMessage({ type: 'SKIP_WAITING' });
+          } else if (installing.state === 'activated') {
+            querySwCacheStatus(installing);
+          }
+        });
+      });
+      window.addEventListener('online', () => {
+        reg.update().catch(() => {});
+        querySwCacheStatus(reg.active);
+      });
+    })
+    .catch(() => {
+      // Ignore if browser restricts SW (e.g. private iframe)
+    });
+
   navigator.serviceWorker.ready
-    .then(() => setSwReady(true))
+    .then((reg) => querySwCacheStatus(reg.active))
     .catch(() => {});
 }
 
@@ -79,8 +180,9 @@ export function cleanUpdateQueryParam(): void {
 
 export async function forceAppUpdateNow(targetVersion?: string): Promise<void> {
   if (typeof window === 'undefined') return;
-  // NEVER wipe offline cache when the device is currently offline!
-  if (!navigator.onLine) {
+  // NEVER wipe offline cache when device is offline or internet is unreachable!
+  const online = await probeRealInternet();
+  if (!online) {
     window.location.reload();
     return;
   }
@@ -100,7 +202,6 @@ export async function forceAppUpdateNow(targetVersion?: string): Promise<void> {
   try {
     if ('caches' in window) {
       const keys = await window.caches.keys();
-      // Keep the newly installing SW cache if it matches targetVersion; delete older caches
       await Promise.all(
         keys
           .filter((k) => !targetVersion || !k.endsWith(targetVersion))
@@ -139,18 +240,29 @@ export function startLiveVersionWatcher(onUpdateAvailable: (nextVersion: string)
   let updateTriggered = false;
 
   const check = async () => {
-    if (disposed || updateTriggered || !navigator.onLine) return;
+    if (disposed || updateTriggered) return;
+    if (!navigator.onLine) {
+      setNetworkReachable(false);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 2200);
     try {
       const res = await fetch(`/version.json?t=${Date.now()}`, {
         cache: 'no-store',
         headers: { 'Cache-Control': 'no-cache' },
+        signal: controller.signal,
       });
-      if (!res.ok) return;
+      window.clearTimeout(timer);
+      if (!res.ok) {
+        setNetworkReachable(false);
+        return;
+      }
+      setNetworkReachable(true);
       const data = await res.json();
       const serverVer = String(data?.version || '').trim();
       if (!serverVer || serverVer === APP_BUILD_VERSION) return;
 
-      // Prevent reload loop if a proxy temporarily serves stale HTML
       const loopKey = 'manzar_erp_last_auto_ver';
       const lastTried = sessionStorage.getItem(loopKey);
       updateTriggered = true;
@@ -165,7 +277,9 @@ export function startLiveVersionWatcher(onUpdateAvailable: (nextVersion: string)
         }, 900);
       }
     } catch {
-      // offline or transient network hiccup — ignore cleanly
+      window.clearTimeout(timer);
+      // Dead Wi-Fi or offline — flip reachability immediately!
+      setNetworkReachable(false);
     }
   };
 
@@ -176,10 +290,11 @@ export function startLiveVersionWatcher(onUpdateAvailable: (nextVersion: string)
     if (e.persisted) check();
   };
 
-  const initTimer = window.setTimeout(check, 1500);
+  // Probe immediately at 400ms (detects dead Wi-Fi fast!) and periodically every 30s
+  const initTimer = window.setTimeout(check, 400);
   const pollTimer = window.setInterval(() => {
     if (document.visibilityState === 'visible') check();
-  }, 45000);
+  }, 30000);
 
   document.addEventListener('visibilitychange', onVisible);
   window.addEventListener('pageshow', onPageShow);

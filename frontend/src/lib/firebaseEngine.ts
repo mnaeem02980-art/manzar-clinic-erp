@@ -16,6 +16,7 @@ import {
 import { getFirestoreDb } from './firebaseConfig';
 import type { AuthUser, UserRole } from './api';
 import { ensurePhase2FirestoreSeeded, handleFirebaseClinicAndPatientRoute } from './firebaseClinicEngine';
+import { isNetworkReachable } from './liveUpdater';
 
 const PKT_OFFSET_MS = 5 * 60 * 60 * 1000;
 const ALLOWED_THEMES = [
@@ -138,7 +139,7 @@ function flushLocalCommitWaiters() {
   for (const cb of cbs) cb();
 }
 
-function waitForLocalSnapshotFlush(maxWaitMs = 110): Promise<void> {
+function waitForLocalSnapshotFlush(maxWaitMs = 450): Promise<void> {
   return new Promise<void>((resolve) => {
     let done = false;
     let settleTimer: number | null = null;
@@ -151,9 +152,9 @@ function waitForLocalSnapshotFlush(maxWaitMs = 110): Promise<void> {
       resolve();
     };
     const onSnap = () => {
-      // Give multi-collection writeBatch (e.g. medicine + batch + audit) 30ms to finish flushing all collections into RAM
-      if (settleTimer) return;
-      settleTimer = window.setTimeout(finishNow, 30);
+      // Debounce 55ms across multi-collection writeBatch (e.g. medicine + batch + movement + audit)
+      if (settleTimer) window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(finishNow, 55);
     };
     localCommitWaiters.add(onSnap);
     const hardTimer = window.setTimeout(finishNow, maxWaitMs);
@@ -191,6 +192,64 @@ function emitCloudDataChange(colName: string) {
   }, 450);
 }
 
+const ALL_CLINIC_COLLECTIONS = [
+  'modules',
+  'users',
+  'medicines',
+  'batches',
+  'companies',
+  'suppliers',
+  'patients',
+  'invoices',
+  'sale_items',
+  'purchases',
+  'purchase_items',
+  'payments',
+  'supplier_payments',
+  'held_bills',
+  'approval_requests',
+  'daily_closings',
+  'stock_audits',
+  'stock_movements',
+  'audit_logs',
+  'clinic_records',
+  'clinic_expenses',
+] as const;
+
+const offlineProgressListeners = new Set<(info: { cachedCols: number; totalCols: number; ready: boolean }) => void>();
+
+function emitOfflineProgress() {
+  const cachedCols = ALL_CLINIC_COLLECTIONS.filter((c) => colCache.has(c)).length;
+  const totalCols = ALL_CLINIC_COLLECTIONS.length;
+  const info = { cachedCols, totalCols, ready: cachedCols >= totalCols };
+  for (const cb of offlineProgressListeners) cb(info);
+}
+
+export function subscribeOfflineDataProgress(
+  cb: (info: { cachedCols: number; totalCols: number; ready: boolean }) => void
+): () => void {
+  offlineProgressListeners.add(cb);
+  const cachedCols = ALL_CLINIC_COLLECTIONS.filter((c) => colCache.has(c)).length;
+  cb({ cachedCols, totalCols: ALL_CLINIC_COLLECTIONS.length, ready: cachedCols >= ALL_CLINIC_COLLECTIONS.length });
+  return () => {
+    offlineProgressListeners.delete(cb);
+  };
+}
+
+/**
+ * Call right on app boot (even on the Login screen!) so users, settings, modules,
+ * and clinic collections start warming into Unlimited IndexedDB immediately.
+ */
+export function prewarmOfflineOnBoot(): void {
+  try {
+    const db = getFirestoreDb();
+    getClinicSettings(db).catch(() => {});
+    prewarmClinicStore(db);
+  } catch {
+    // ignore
+  }
+}
+
 async function getAllDocs<T = Record<string, any>>(db: Firestore, colName: string): Promise<T[]> {
   const cached = colCache.get(colName);
   if (cached) return cached as T[];
@@ -200,6 +259,24 @@ async function getAllDocs<T = Record<string, any>>(db: Firestore, colName: strin
 
   const p = new Promise<any[]>((resolve, reject) => {
     let resolved = false;
+    const resolveOnce = (rows: any[]) => {
+      if (resolved) return;
+      resolved = true;
+      window.clearTimeout(fallbackTimer);
+      colPromises.delete(colName);
+      colCache.set(colName, rows);
+      emitOfflineProgress();
+      resolve(rows);
+    };
+
+    // Dead-Wi-Fi / Offline safety net: never hang more than 2.5s waiting on an empty/unreachable collection!
+    const fallbackTimer = window.setTimeout(() => {
+      if (resolved) return;
+      getDocsFromCache(collection(db, colName))
+        .then((s) => resolveOnce(s.docs.map((d) => ({ ...d.data() }))))
+        .catch(() => resolveOnce([]));
+    }, 2500);
+
     onSnapshot(
       collection(db, colName),
       { includeMetadataChanges: true },
@@ -214,9 +291,7 @@ async function getAllDocs<T = Record<string, any>>(db: Firestore, colName: strin
         }
         emitSyncState();
         if (!resolved) {
-          resolved = true;
-          colPromises.delete(colName);
-          resolve(rows);
+          resolveOnce(rows);
         } else if (!snap.metadata.hasPendingWrites && !snap.metadata.fromCache) {
           // Live remote update from another device (Laptop <-> Mobile)!
           emitCloudDataChange(colName);
@@ -225,18 +300,17 @@ async function getAllDocs<T = Record<string, any>>(db: Firestore, colName: strin
       () => {
         colPromises.delete(colName);
         if (!resolved) {
-          resolved = true;
-          const offlineFallback =
-            typeof navigator !== 'undefined' && !navigator.onLine
-              ? getDocsFromCache(collection(db, colName))
-              : getDocs(collection(db, colName)).catch(() => getDocsFromCache(collection(db, colName)));
+          const offlineFallback = !isNetworkReachable()
+            ? getDocsFromCache(collection(db, colName))
+            : getDocs(collection(db, colName)).catch(() => getDocsFromCache(collection(db, colName)));
           offlineFallback
-            .then((s) => {
-              const rows = s.docs.map((d) => ({ ...d.data() }));
-              colCache.set(colName, rows);
-              resolve(rows);
-            })
-            .catch(reject);
+            .then((s) => resolveOnce(s.docs.map((d) => ({ ...d.data() }))))
+            .catch((err) => {
+              if (!resolved) {
+                window.clearTimeout(fallbackTimer);
+                reject(err);
+              }
+            });
         }
       }
     );
@@ -249,31 +323,8 @@ async function getAllDocs<T = Record<string, any>>(db: Firestore, colName: strin
 function prewarmClinicStore(db: Firestore) {
   if (prewarmStarted) return;
   prewarmStarted = true;
-  const cols = [
-    'modules',
-    'users',
-    'medicines',
-    'batches',
-    'companies',
-    'suppliers',
-    'patients',
-    'invoices',
-    'sale_items',
-    'purchases',
-    'purchase_items',
-    'payments',
-    'supplier_payments',
-    'held_bills',
-    'approval_requests',
-    'daily_closings',
-    'stock_audits',
-    'stock_movements',
-    'audit_logs',
-    'clinic_records',
-    'clinic_expenses',
-  ];
   // All 21 collections multiplex over Firestore's single HTTP/2 stream in parallel!
-  for (const c of cols) {
+  for (const c of ALL_CLINIC_COLLECTIONS) {
     getAllDocs(db, c).catch(() => {});
   }
 }
@@ -319,22 +370,22 @@ function writeFast(op: Promise<unknown>): Promise<void> {
     .finally(() => {
       notifySync(-1);
     });
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return waitForLocalSnapshotFlush(95);
+  if (!isNetworkReachable()) {
+    return waitForLocalSnapshotFlush(450);
   }
   return Promise.race([
     p.then(() => undefined),
-    waitForLocalSnapshotFlush(120),
+    waitForLocalSnapshotFlush(350),
   ]);
 }
 
 /**
  * Offline-First Document Read Helper:
- * When offline, reads directly from IndexedDB local cache (<3ms, zero hang!).
- * When online, checks local cache first and falls back to Cloud Firestore server.
+ * When offline OR dead Wi-Fi, reads directly from IndexedDB local cache (<3ms, zero hang!).
+ * When online, checks local cache first and falls back to Cloud Firestore server with 3s cap.
  */
 async function getDocOfflineSafe(ref: DocumentReference) {
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+  if (!isNetworkReachable()) {
     return getDocFromCache(ref);
   }
   try {
@@ -343,7 +394,12 @@ async function getDocOfflineSafe(ref: DocumentReference) {
   } catch {
     // Not in local cache yet — fetch from Cloud Firestore
   }
-  return getDoc(ref);
+  return Promise.race([
+    getDoc(ref),
+    new Promise<never>((_, rej) =>
+      window.setTimeout(() => rej(new Error('Offline cache miss (network unreachable).')), 3000)
+    ),
+  ]).catch(() => getDocFromCache(ref));
 }
 
 /**
@@ -455,8 +511,8 @@ async function ensureSeeded(db: Firestore): Promise<void> {
         return;
       }
     } catch {
-      // Cold browser cache — check if device is currently offline before hitting server
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      // Cold browser cache — check if device is offline or dead Wi-Fi before hitting server
+      if (!isNetworkReachable()) {
         try {
           const cachedUsers = await getDocsFromCache(collection(db, 'users'));
           if (!cachedUsers.empty) {
@@ -472,7 +528,23 @@ async function ensureSeeded(db: Firestore): Promise<void> {
         );
       }
     }
-    const marker = await getDoc(markerRef);
+    let marker: any = null;
+    try {
+      marker = await Promise.race([
+        getDoc(markerRef),
+        new Promise<never>((_, rej) => window.setTimeout(() => rej(new Error('timeout')), 3500)),
+      ]);
+    } catch {
+      const cachedUsers = await getDocsFromCache(collection(db, 'users')).catch(() => null);
+      if (cachedUsers && !cachedUsers.empty) {
+        seededDone = true;
+        return;
+      }
+      seedPromise = null;
+      throw new Error(
+        'Internet signal nahi aa raha: Pehli dafa is device par sync ke liye internet zaroori hai.'
+      );
+    }
     if (marker.exists() && marker.data()?.seeded === true) {
       clinicSettingsCache = marker.data() as Record<string, any>;
       seededDone = true;
@@ -893,21 +965,26 @@ async function getClinicSettings(db: Firestore) {
     if (!clinicSettingsPromise) {
       clinicSettingsPromise = new Promise<Record<string, any>>((resolve) => {
         let done = false;
+        const finish = (d: Record<string, any>) => {
+          if (done) return;
+          done = true;
+          window.clearTimeout(timer);
+          resolve(d);
+        };
+        const timer = window.setTimeout(() => {
+          getDocFromCache(doc(db, 'settings', 'clinic'))
+            .then((snap) => finish((snap.data() || clinicSettingsCache || {}) as Record<string, any>))
+            .catch(() => finish(clinicSettingsCache || {}));
+        }, 2500);
         onSnapshot(
           doc(db, 'settings', 'clinic'),
           (snap) => {
             const d = (snap.data() || {}) as Record<string, any>;
             clinicSettingsCache = d;
-            if (!done) {
-              done = true;
-              resolve(d);
-            }
+            finish(d);
           },
           () => {
-            if (!done) {
-              done = true;
-              resolve(clinicSettingsCache || {});
-            }
+            finish(clinicSettingsCache || {});
           }
         );
       });

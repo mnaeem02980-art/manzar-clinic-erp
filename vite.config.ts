@@ -22,38 +22,111 @@ function collectPrecacheUrls(dir: string, baseDir: string): string[] {
 }
 
 function buildOfflineServiceWorker(version: string, precacheUrls: string[]): string {
-  return `// Manzar General Clinic & Maternity Home — Offline-First Service Worker (${version})
+  // Stage 1 (Install, <150ms): ONLY '/' + '/index.html' -> instant skipWaiting() + clients.claim()!
+  // Stage 2 (Activate background): CRITICAL boot JS/CSS/icons, then EXTRA heavy PDF/Excel exporters.
+  // Broadcasts truthful OFFLINE_CACHE_STATUS only when ALL critical files are verified in Cache Storage!
+  const isExtra = (u: string) =>
+    /\/assets\/(jspdf|browserExports|html2canvas|purify|index\.es-)/i.test(u);
+  const shellUrls = ['/', '/index.html'];
+  const criticalUrls = ['/', ...precacheUrls.filter((u) => !isExtra(u))];
+  const extraUrls = precacheUrls.filter(isExtra);
+
+  return `// Manzar General Clinic & Maternity Home — Instant 0.5s Offline-First Service Worker (${version})
 const CACHE_NAME = 'manzar-erp-offline-${version}';
 const FONT_CACHE = 'manzar-erp-fonts-v1';
-const PRECACHE_URLS = ${JSON.stringify(['/', ...precacheUrls], null, 2)};
+const SHELL_URLS = ${JSON.stringify(shellUrls)};
+const CRITICAL_URLS = ${JSON.stringify(criticalUrls, null, 2)};
+const EXTRA_URLS = ${JSON.stringify(extraUrls, null, 2)};
+
+async function computeCacheStatus() {
+  const cache = await caches.open(CACHE_NAME);
+  let cached = 0;
+  for (const url of CRITICAL_URLS) {
+    const hit = await cache.match(url);
+    if (hit) cached++;
+  }
+  return {
+    type: 'OFFLINE_CACHE_STATUS',
+    version: '${version}',
+    cached,
+    total: CRITICAL_URLS.length,
+    ready: cached >= CRITICAL_URLS.length,
+  };
+}
+
+async function broadcastCacheStatus() {
+  try {
+    const status = await computeCacheStatus();
+    const list = await self.clients.matchAll({ includeUncontrolled: true });
+    for (const client of list) {
+      client.postMessage(status);
+    }
+    return status;
+  } catch {
+    return null;
+  }
+}
+
+async function warmCacheUrls(urls) {
+  const cache = await caches.open(CACHE_NAME);
+  await Promise.all(
+    urls.map(async (url) => {
+      try {
+        const hit = await cache.match(url);
+        if (hit) return;
+        const isHtml = url === '/' || url === '/index.html' || url === '/manifest.webmanifest';
+        await cache.add(new Request(url, isHtml ? { cache: 'no-cache' } : {}));
+      } catch {
+        // retry silently on next online visit
+      }
+    })
+  );
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      await Promise.all(
-        PRECACHE_URLS.map((url) =>
-          cache.add(new Request(url, { cache: 'reload' })).catch(() => {})
-        )
-      );
-    }).then(() => self.skipWaiting())
+    warmCacheUrls(SHELL_URLS).then(() => self.skipWaiting())
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(
         keys
           .filter((k) => k.startsWith('manzar-erp-offline-') && k !== CACHE_NAME)
           .map((k) => caches.delete(k))
-      )
-    ).then(() => self.clients.claim())
+      );
+      await self.clients.claim();
+      // Cache all critical boot assets right after claiming page, then notify UI truthfully!
+      warmCacheUrls(CRITICAL_URLS)
+        .then(() => broadcastCacheStatus())
+        .then(() => warmCacheUrls(EXTRA_URLS))
+        .catch(() => {});
+    })()
   );
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
+  if (!event.data) return;
+  if (event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
+  } else if (event.data.type === 'GET_OFFLINE_STATUS') {
+    computeCacheStatus()
+      .then((status) => {
+        if (event.source && 'postMessage' in event.source) {
+          event.source.postMessage(status);
+        } else {
+          broadcastCacheStatus();
+        }
+        if (!status.ready) {
+          warmCacheUrls(CRITICAL_URLS)
+            .then(() => broadcastCacheStatus())
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
   }
 });
 
@@ -95,22 +168,28 @@ self.addEventListener('fetch', (event) => {
 
   if (url.origin !== self.location.origin) return;
 
-  // Navigation requests (opening or refreshing app): Network-First with fast 2.5s timeout -> Instant Offline Shell!
+  // Navigation requests (opening or refreshing app):
+  // Instant offline shell when offline; Network-First with fast 1.8s dead-Wi-Fi timeout when online!
   if (req.mode === 'navigate') {
     event.respondWith(
       (async () => {
         const cache = await caches.open(CACHE_NAME);
+        if (self.navigator && self.navigator.onLine === false) {
+          const offlineShell = (await cache.match('/index.html')) || (await cache.match('/'));
+          if (offlineShell) return offlineShell;
+        }
         try {
           const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 2500);
+          const timer = setTimeout(() => controller.abort(), 1800);
           const fresh = await fetch(req, { signal: controller.signal });
           clearTimeout(timer);
           if (fresh && fresh.ok) {
             cache.put('/index.html', fresh.clone()).catch(() => {});
+            cache.put('/', fresh.clone()).catch(() => {});
             return fresh;
           }
         } catch {
-          // Offline or slow network — serve cached app shell immediately!
+          // Offline or dead Wi-Fi — serve cached app shell immediately!
         }
         return (
           (await cache.match('/index.html')) ||
@@ -128,7 +207,7 @@ self.addEventListener('fetch', (event) => {
   // Same-origin static assets (JS, CSS, images, manifest): Cache-First -> Network & Cache
   event.respondWith(
     caches.open(CACHE_NAME).then(async (cache) => {
-      const cached = await cache.match(req, { ignoreSearch: true });
+      const cached = (await cache.match(req)) || (await cache.match(req, { ignoreSearch: true }));
       if (cached) return cached;
       try {
         const fresh = await fetch(req);

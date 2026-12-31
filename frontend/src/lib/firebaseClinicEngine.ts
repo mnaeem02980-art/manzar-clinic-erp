@@ -1,5 +1,6 @@
 import { doc, writeBatch, type Firestore } from 'firebase/firestore';
 import type { AuthUser, UserRole } from './api';
+import { isNetworkReachable } from './liveUpdater';
 
 export interface FirebaseEngineHelpers {
   getAllDocs: <T = any>(db: Firestore, colName: string) => Promise<T[]>;
@@ -68,6 +69,7 @@ let phase2SeedPromise: Promise<void> | null = null;
 
 export async function ensurePhase2FirestoreSeeded(db: Firestore, h: FirebaseEngineHelpers): Promise<void> {
   if (phase2SeedDone) return;
+  if (!isNetworkReachable()) return;
   if (phase2SeedPromise) return phase2SeedPromise;
   phase2SeedPromise = (async () => {
     try {
@@ -82,8 +84,12 @@ export async function ensurePhase2FirestoreSeeded(db: Firestore, h: FirebaseEngi
       const needsClinicSeed = clinicRecs.length === 0;
       const needsPartnerSettings = !settings.partner_name;
 
-      if (hasPartner && hasReception && !needsClinicSeed && !needsPartnerSettings) {
+      if (settings.phase2_seeded === true || (hasPartner && hasReception && !needsClinicSeed && !needsPartnerSettings)) {
         phase2SeedDone = true;
+        return;
+      }
+      if (!isNetworkReachable()) {
+        phase2SeedPromise = null;
         return;
       }
 

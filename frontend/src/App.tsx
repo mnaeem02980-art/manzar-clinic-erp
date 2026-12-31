@@ -37,12 +37,19 @@ import {
   type ClinicInfo,
   type ModuleItem,
 } from './lib/api';
-import { subscribeCloudSync, subscribeCloudDataChange } from './lib/firebaseEngine';
+import {
+  subscribeCloudSync,
+  subscribeCloudDataChange,
+  subscribeOfflineDataProgress,
+  prewarmOfflineOnBoot,
+} from './lib/firebaseEngine';
 import {
   APP_BUILD_VERSION,
   forceAppUpdateNow,
+  isNetworkReachable,
   isUserEditingForm,
   startLiveVersionWatcher,
+  subscribeNetworkReachability,
   subscribeOfflineReady,
 } from './lib/liveUpdater';
 
@@ -138,8 +145,9 @@ export function App() {
   const [passError, setPassError] = useState('');
   const [passSuccess, setPassSuccess] = useState('');
   const [passSaving, setPassSaving] = useState(false);
-  const [isOnline, setIsOnline] = useState<boolean>(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+  const [isOnline, setIsOnline] = useState<boolean>(() => isNetworkReachable());
   const [offlineReady, setOfflineReady] = useState(false);
+  const [offlineCols, setOfflineCols] = useState({ cachedCols: 0, totalCols: 21, ready: false });
   const [reconnectedToast, setReconnectedToast] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [pendingSync, setPendingSync] = useState(0);
@@ -147,13 +155,17 @@ export function App() {
   const [liveSyncRev, setLiveSyncRev] = useState(0);
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
-  const wasOfflineRef = useRef<boolean>(typeof navigator !== 'undefined' ? !navigator.onLine : false);
+  const wasOfflineRef = useRef<boolean>(!isNetworkReachable());
   const themeSaveTimer = useRef<number | null>(null);
   const mainScrollRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const unsubVer = startLiveVersionWatcher((nextVer) => setUpdateAvailable(nextVer));
     const unsubSw = subscribeOfflineReady(setOfflineReady);
+    if (isFirebaseCloudMode()) {
+      prewarmOfflineOnBoot();
+    }
+    const unsubProg = isFirebaseCloudMode() ? subscribeOfflineDataProgress(setOfflineCols) : () => {};
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
       setInstallPrompt(e);
@@ -162,6 +174,7 @@ export function App() {
     return () => {
       unsubVer();
       unsubSw();
+      unsubProg();
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
     };
   }, []);
@@ -194,25 +207,23 @@ export function App() {
 
   useEffect(() => {
     let reconnectTimer: number | null = null;
-    const on = () => {
-      setIsOnline(true);
-      if (wasOfflineRef.current) {
-        wasOfflineRef.current = false;
-        setReconnectedToast(true);
-        reconnectTimer = window.setTimeout(() => setReconnectedToast(false), 6000);
+    const unsubNet = subscribeNetworkReachability((online) => {
+      if (online) {
+        setIsOnline(true);
+        if (wasOfflineRef.current) {
+          wasOfflineRef.current = false;
+          setReconnectedToast(true);
+          reconnectTimer = window.setTimeout(() => setReconnectedToast(false), 6000);
+        }
+      } else {
+        wasOfflineRef.current = true;
+        setIsOnline(false);
+        setReconnectedToast(false);
       }
-    };
-    const off = () => {
-      wasOfflineRef.current = true;
-      setIsOnline(false);
-      setReconnectedToast(false);
-    };
-    window.addEventListener('online', on);
-    window.addEventListener('offline', off);
+    });
     return () => {
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
-      window.removeEventListener('online', on);
-      window.removeEventListener('offline', off);
+      unsubNet();
     };
   }, []);
 
@@ -251,8 +262,8 @@ export function App() {
         }
       })
       .catch((err) => {
-        // When offline, keep the cached logged-in session intact so the clinic never stops!
-        if (!navigator.onLine && cached) return;
+        // When offline or dead Wi-Fi, keep the cached logged-in session intact so the clinic never stops!
+        if (!isNetworkReachable() && cached) return;
         const msg = String(err?.message || '');
         if (/Authentication required|Invalid session|inactive|deactivated/i.test(msg) || !cached) {
           setToken('');
@@ -449,9 +460,9 @@ export function App() {
                 : 'Offline Mode · Working Local'
               : pendingSync > 0
               ? `Syncing ${pendingSync} to Cloud...`
-              : offlineReady
-              ? 'Online + Offline Ready'
-              : 'Cloud Firestore · Live Sync'
+              : offlineReady && offlineCols.ready
+              ? '100% Offline Ready (21/21)'
+              : `Caching Offline (${offlineCols.cachedCols}/${offlineCols.totalCols})...`
             : 'Local SQLite WAL · Offline Ready'}
         </span>
       </div>
@@ -651,8 +662,20 @@ export function App() {
                 ) : (
                   <>
                     <Wifi className="w-3.5 h-3.5 shrink-0" />
-                    <span className="hidden sm:inline">{offlineReady ? 'Online · Offline Ready' : 'Online'}</span>
-                    <span className="sm:hidden">Online</span>
+                    <span className="hidden sm:inline">
+                      {offlineReady && (!isFirebaseCloudMode() || offlineCols.ready)
+                        ? 'Online · Offline Ready'
+                        : isFirebaseCloudMode()
+                        ? `Caching (${offlineCols.cachedCols}/${offlineCols.totalCols})`
+                        : 'Online'}
+                    </span>
+                    <span className="sm:hidden">
+                      {offlineReady && (!isFirebaseCloudMode() || offlineCols.ready)
+                        ? 'Ready'
+                        : isFirebaseCloudMode()
+                        ? `${offlineCols.cachedCols}/${offlineCols.totalCols}`
+                        : 'Online'}
+                    </span>
                   </>
                 )}
               </span>

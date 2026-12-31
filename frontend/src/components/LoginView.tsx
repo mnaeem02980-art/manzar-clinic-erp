@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { ShieldCheck, Lock, User, Sparkles, AlertCircle, Eye, EyeOff, Wifi, WifiOff } from 'lucide-react';
-import { apiRequest, setToken, type AuthUser, type ClinicInfo, type ModuleItem } from '../lib/api';
+import { apiRequest, isFirebaseCloudMode, setToken, type AuthUser, type ClinicInfo, type ModuleItem } from '../lib/api';
+import { isNetworkReachable, subscribeNetworkReachability, subscribeOfflineReady } from '../lib/liveUpdater';
+import { subscribeOfflineDataProgress } from '../lib/firebaseEngine';
 import { DisplayModeButton } from './DisplayModeButton';
 
 interface Props {
@@ -24,16 +26,18 @@ export const LoginView: React.FC<Props> = ({ theme, onThemeChange, onLoginSucces
   const [showQuickFill, setShowQuickFill] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [isOnline, setIsOnline] = useState<boolean>(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+  const [isOnline, setIsOnline] = useState<boolean>(() => isNetworkReachable());
+  const [swReady, setSwReady] = useState(false);
+  const [offlineCols, setOfflineCols] = useState({ cachedCols: 0, totalCols: 21, ready: false });
 
   useEffect(() => {
-    const on = () => setIsOnline(true);
-    const off = () => setIsOnline(false);
-    window.addEventListener('online', on);
-    window.addEventListener('offline', off);
+    const unsubNet = subscribeNetworkReachability(setIsOnline);
+    const unsubSw = subscribeOfflineReady(setSwReady);
+    const unsubProg = isFirebaseCloudMode() ? subscribeOfflineDataProgress(setOfflineCols) : () => {};
     return () => {
-      window.removeEventListener('online', on);
-      window.removeEventListener('offline', off);
+      unsubNet();
+      unsubSw();
+      unsubProg();
     };
   }, []);
 
@@ -112,6 +116,7 @@ export const LoginView: React.FC<Props> = ({ theme, onThemeChange, onLoginSucces
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xl font-bold text-primary-c">Staff Sign In</h2>
             <span
+              data-testid="login-network-badge"
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold ${
                 isOnline
                   ? 'bg-emerald-500/15 text-emerald-700'
@@ -119,7 +124,13 @@ export const LoginView: React.FC<Props> = ({ theme, onThemeChange, onLoginSucces
               }`}
             >
               {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-              {isOnline ? 'Online + Offline Ready' : 'Offline Mode · Cached Login Works'}
+              {isOnline
+                ? swReady && (!isFirebaseCloudMode() || offlineCols.ready)
+                  ? 'Online · 100% Offline Ready'
+                  : isFirebaseCloudMode() && offlineCols.cachedCols > 0
+                  ? `Caching Offline (${offlineCols.cachedCols}/${offlineCols.totalCols})...`
+                  : 'Online · Preparing Offline...'
+                : 'Offline Mode · Cached Login Works'}
             </span>
           </div>
           <p className="text-sm text-secondary-c mt-1">
