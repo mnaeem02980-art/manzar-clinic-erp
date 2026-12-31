@@ -113,6 +113,7 @@ function todayYmd(): string {
 
 export const ClinicDepartmentView: React.FC<Props> = ({ user, department, onOpenPatientHistory }) => {
   const [records, setRecords] = useState<any[]>([]);
+  const [visibleLimit, setVisibleLimit] = useState(50);
   const [summary, setSummary] = useState<any>(null);
   const [period, setPeriod] = useState<'daily' | 'weekly' | 'monthly' | 'all' | 'custom'>('monthly');
   const [fromDate, setFromDate] = useState(todayYmd());
@@ -603,6 +604,12 @@ export const ClinicDepartmentView: React.FC<Props> = ({ user, department, onOpen
     });
   };
 
+  useEffect(() => {
+    setVisibleLimit(50);
+  }, [department, period, onlyDue, showDeleted, search]);
+
+  const visibleRecords = records.slice(0, visibleLimit);
+
   const exportExcel = async () => {
     const { exportRowsToExcel } = await import('../lib/browserExports');
     exportRowsToExcel(
@@ -790,7 +797,7 @@ export const ClinicDepartmentView: React.FC<Props> = ({ user, department, onOpen
         <>
           {/* Mobile & Tablet Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 lg:hidden">
-            {records.map((rec) => (
+            {visibleRecords.map((rec) => (
               <div key={rec.id} className={`surface rounded-2xl p-4 space-y-2.5 ${rec.is_deleted ? 'opacity-65 border-red-400' : ''}`}>
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -888,7 +895,7 @@ export const ClinicDepartmentView: React.FC<Props> = ({ user, department, onOpen
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-c">
-                  {records.map((rec) => (
+                  {visibleRecords.map((rec) => (
                     <tr key={rec.id} className={`hover:bg-black/[0.02] ${rec.is_deleted ? 'opacity-60' : ''}`}>
                       <td className="px-3.5 py-2.5 whitespace-nowrap">
                         <div className="font-bold text-primary-c">{rec.visit_date}</div>
@@ -982,6 +989,21 @@ export const ClinicDepartmentView: React.FC<Props> = ({ user, department, onOpen
               </table>
             </div>
           </div>
+
+          {records.length > visibleLimit && (
+            <div className="surface rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-secondary-c font-semibold">
+                Showing <strong>{visibleRecords.length}</strong> of <strong>{records.length.toLocaleString()}</strong> records
+              </span>
+              <button
+                type="button"
+                onClick={() => setVisibleLimit((n) => n + 50)}
+                className="btn-accent px-3.5 py-1.5 rounded-xl font-bold"
+              >
+                Load Next 50
+              </button>
+            </div>
+          )}
         </>
       )}
 

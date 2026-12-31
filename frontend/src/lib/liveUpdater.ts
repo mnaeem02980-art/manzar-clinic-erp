@@ -18,7 +18,14 @@ function setSwReady(v: boolean) {
 }
 
 export function registerOfflineServiceWorker(): void {
-  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+  if (typeof window === 'undefined') return;
+
+  // Request Persistent Storage so Android/Chrome NEVER evicts offline clinic IndexedDB data!
+  if (navigator.storage && typeof navigator.storage.persist === 'function') {
+    navigator.storage.persist().catch(() => {});
+  }
+
+  if (!('serviceWorker' in navigator)) return;
   if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
     return;
   }

@@ -55,6 +55,7 @@ export const ExpensesProfitView: React.FC<Props> = ({ user }) => {
   const [fin, setFin] = useState<any>(null);
   const [expData, setExpData] = useState<any>(null);
   const [deptFilter, setDeptFilter] = useState('ALL');
+  const [visibleLimit, setVisibleLimit] = useState(50);
   const [loading, setLoading] = useState(true);
   const [showAddExp, setShowAddExp] = useState(false);
   const [viewExp, setViewExp] = useState<any>(null);
@@ -500,7 +501,7 @@ export const ExpensesProfitView: React.FC<Props> = ({ user }) => {
                       </td>
                     </tr>
                   ) : (
-                    expData.expenses.map((ex: any) => (
+                    expData.expenses.slice(0, visibleLimit).map((ex: any) => (
                       <tr key={ex.id}>
                         <td className="px-3.5 py-2.5 font-mono">{ex.expense_date}</td>
                         <td className="px-3.5 py-2.5 font-bold">{ex.department}</td>
@@ -550,6 +551,16 @@ export const ExpensesProfitView: React.FC<Props> = ({ user }) => {
                 </tbody>
               </table>
             </div>
+            {(expData?.expenses?.length || 0) > visibleLimit && (
+              <div className="px-4 py-3 border-t border-c flex items-center justify-between text-xs">
+                <span className="text-secondary-c font-semibold">
+                  Showing <strong>{Math.min(visibleLimit, expData.expenses.length)}</strong> of <strong>{expData.expenses.length.toLocaleString()}</strong> expenses
+                </span>
+                <button type="button" onClick={() => setVisibleLimit((n) => n + 50)} className="btn-accent px-3.5 py-1.5 rounded-xl font-bold">
+                  Load Next 50
+                </button>
+              </div>
+            )}
           </div>
         </>
       ) : null}

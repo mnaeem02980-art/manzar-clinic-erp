@@ -1,5 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import {
+  CACHE_SIZE_UNLIMITED,
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
@@ -21,8 +22,11 @@ export function getFirestoreDb(): Firestore {
   if (dbSingleton) return dbSingleton;
   const app = initializeApp(firebaseConfig);
   try {
+    // Unlimited local IndexedDB cache (instead of default 40 MB) so high-volume
+    // offline clinic & pharmacy records NEVER get evicted!
     dbSingleton = initializeFirestore(app, {
       localCache: persistentLocalCache({
+        cacheSizeBytes: CACHE_SIZE_UNLIMITED,
         tabManager: persistentMultipleTabManager(),
       }),
     });

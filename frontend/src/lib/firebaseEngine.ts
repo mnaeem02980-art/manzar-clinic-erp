@@ -126,9 +126,49 @@ async function verifyPasswordWeb(password: string, stored: string): Promise<bool
 // ============================================================
 const colCache = new Map<string, any[]>();
 const colPromises = new Map<string, Promise<any[]>>();
+const localCommitWaiters = new Set<() => void>();
 let clinicSettingsCache: Record<string, any> | null = null;
 let clinicSettingsPromise: Promise<Record<string, any>> | null = null;
 let prewarmStarted = false;
+
+function flushLocalCommitWaiters() {
+  if (localCommitWaiters.size === 0) return;
+  const cbs = Array.from(localCommitWaiters);
+  localCommitWaiters.clear();
+  for (const cb of cbs) cb();
+}
+
+function waitForLocalSnapshotFlush(maxWaitMs = 110): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let done = false;
+    let settleTimer: number | null = null;
+    const finishNow = () => {
+      if (done) return;
+      done = true;
+      localCommitWaiters.delete(onSnap);
+      if (settleTimer) window.clearTimeout(settleTimer);
+      window.clearTimeout(hardTimer);
+      resolve();
+    };
+    const onSnap = () => {
+      // Give multi-collection writeBatch (e.g. medicine + batch + audit) 30ms to finish flushing all collections into RAM
+      if (settleTimer) return;
+      settleTimer = window.setTimeout(finishNow, 30);
+    };
+    localCommitWaiters.add(onSnap);
+    const hardTimer = window.setTimeout(finishNow, maxWaitMs);
+  });
+}
+
+export function getCloudCacheStats(): { collectionsCached: number; totalDocsCached: number; pendingCollections: number } {
+  let totalDocsCached = 0;
+  for (const arr of colCache.values()) totalDocsCached += arr.length;
+  return {
+    collectionsCached: colCache.size,
+    totalDocsCached,
+    pendingCollections: getTotalPendingSync(),
+  };
+}
 
 const cloudDataListeners = new Set<(colName: string) => void>();
 let cloudChangeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -168,6 +208,7 @@ async function getAllDocs<T = Record<string, any>>(db: Firestore, colName: strin
         colCache.set(colName, rows);
         if (snap.metadata.hasPendingWrites) {
           colPendingWrites.add(colName);
+          flushLocalCommitWaiters();
         } else {
           colPendingWrites.delete(colName);
         }
@@ -225,12 +266,13 @@ function prewarmClinicStore(db: Firestore) {
     'held_bills',
     'approval_requests',
     'daily_closings',
+    'stock_audits',
     'stock_movements',
     'audit_logs',
     'clinic_records',
     'clinic_expenses',
   ];
-  // All 18 collections multiplex over Firestore's single HTTP/2 stream in parallel!
+  // All 21 collections multiplex over Firestore's single HTTP/2 stream in parallel!
   for (const c of cols) {
     getAllDocs(db, c).catch(() => {});
   }
@@ -264,8 +306,9 @@ function notifySync(delta: number) {
 
 /**
  * Offline-First Non-Blocking Single Write Helper:
- * Writes locally into Firestore IndexedDB immediately (~5ms) so offline operations
- * NEVER freeze waiting for server ACK, and automatically sync when internet returns!
+ * Writes locally into Firestore IndexedDB immediately (~5-25ms) AND waits briefly for
+ * the local onSnapshot cache flush so the very next load() sees Added/Edited/Deleted
+ * records IMMEDIATELY — even at 0% internet — and auto-syncs when internet returns!
  */
 function writeFast(op: Promise<unknown>): Promise<void> {
   notifySync(1);
@@ -277,11 +320,11 @@ function writeFast(op: Promise<unknown>): Promise<void> {
       notifySync(-1);
     });
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return Promise.resolve();
+    return waitForLocalSnapshotFlush(95);
   }
   return Promise.race([
     p.then(() => undefined),
-    new Promise<void>((resolve) => setTimeout(resolve, 120)),
+    waitForLocalSnapshotFlush(120),
   ]);
 }
 
@@ -2152,15 +2195,26 @@ export async function firebaseApiRequest(
   // ---- PURCHASES & SUPPLIERS ----
   if (pathname === '/api/pharmacy/suppliers' && method === 'GET') {
     const [sups, purchases] = await Promise.all([getAllDocs(db, 'suppliers'), getAllDocs(db, 'purchases')]);
+    const purStats = new Map<number, { count: number; total: number }>();
+    for (const p of purchases) {
+      const sid = Number(p.supplier_id);
+      const cur = purStats.get(sid) || { count: 0, total: 0 };
+      cur.count += 1;
+      cur.total += Number(p.net_total || 0);
+      purStats.set(sid, cur);
+    }
     return {
       suppliers: sups
         .filter((s) => s.is_active !== 0)
         .sort((a, b) => a.name.localeCompare(b.name))
-        .map((s) => ({
-          ...s,
-          purchase_count: purchases.filter((p) => p.supplier_id === s.id).length,
-          total_purchased: roundMoney(purchases.filter((p) => p.supplier_id === s.id).reduce((sum, p) => sum + p.net_total, 0)),
-        })),
+        .map((s) => {
+          const st = purStats.get(Number(s.id));
+          return {
+            ...s,
+            purchase_count: st?.count || 0,
+            total_purchased: roundMoney(st?.total || 0),
+          };
+        }),
     };
   }
 
@@ -2314,13 +2368,19 @@ export async function firebaseApiRequest(
     const supMap = new Map(sups.map((s) => [s.id, s.name]));
     const medMap = new Map(meds.map((m) => [m.id, m]));
     const userMap = new Map(users.map((u) => [u.id, u.full_name]));
+    const itemsByPur = new Map<number, any[]>();
+    for (const x of pItems) {
+      const pid = Number(x.purchase_id);
+      const arr = itemsByPur.get(pid) || [];
+      arr.push({ ...x, medicine_name: medMap.get(x.medicine_id)?.name || '' });
+      itemsByPur.set(pid, arr);
+    }
     return {
-      purchases: purchases
+      purchases: [...purchases]
         .sort((a, b) => b.id - a.id)
+        .slice(0, 200)
         .map((p) => {
-          const its = pItems
-            .filter((x) => x.purchase_id === p.id)
-            .map((x) => ({ ...x, medicine_name: medMap.get(x.medicine_id)?.name || '' }));
+          const its = itemsByPur.get(Number(p.id)) || [];
           return {
             ...p,
             supplier_name: supMap.get(p.supplier_id) || '',

@@ -35,6 +35,7 @@ export const UdhaarView: React.FC<Props> = ({ user, onOpenPatientHistory }) => {
   const [data, setData] = useState<any>(null);
   const [search, setSearch] = useState('');
   const [onlyDue, setOnlyDue] = useState(true);
+  const [visibleLimit, setVisibleLimit] = useState(50);
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [editPerson, setEditPerson] = useState<any>(null);
@@ -74,6 +75,7 @@ export const UdhaarView: React.FC<Props> = ({ user, onOpenPatientHistory }) => {
   };
 
   useEffect(() => {
+    setVisibleLimit(50);
     load();
   }, [onlyDue]);
 
@@ -368,7 +370,7 @@ export const UdhaarView: React.FC<Props> = ({ user, onOpenPatientHistory }) => {
         </div>
       ) : (
         <div className="space-y-3">
-          {debtors.map((d: any) => {
+          {debtors.slice(0, visibleLimit).map((d: any) => {
             const isExp = expandedId === d.id;
             return (
               <div key={d.id} className="surface rounded-2xl overflow-hidden">
@@ -537,6 +539,16 @@ export const UdhaarView: React.FC<Props> = ({ user, onOpenPatientHistory }) => {
               </div>
             );
           })}
+          {debtors.length > visibleLimit && (
+            <div className="surface rounded-2xl px-4 py-3 flex items-center justify-between text-xs">
+              <span className="text-secondary-c font-semibold">
+                Showing <strong>{Math.min(visibleLimit, debtors.length)}</strong> of <strong>{debtors.length.toLocaleString()}</strong> accounts
+              </span>
+              <button type="button" onClick={() => setVisibleLimit((n) => n + 50)} className="btn-accent px-3.5 py-1.5 rounded-xl font-bold">
+                Load Next 50
+              </button>
+            </div>
+          )}
         </div>
       )}
 
