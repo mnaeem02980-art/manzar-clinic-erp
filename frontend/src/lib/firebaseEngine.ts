@@ -4,12 +4,13 @@ import {
   getDoc,
   getDocFromCache,
   getDocs,
+  getDocsFromCache,
   onSnapshot,
   setDoc,
   updateDoc,
   deleteDoc,
-  runTransaction,
   writeBatch,
+  type DocumentReference,
   type Firestore,
 } from 'firebase/firestore';
 import { getFirestoreDb } from './firebaseConfig';
@@ -161,9 +162,16 @@ async function getAllDocs<T = Record<string, any>>(db: Firestore, colName: strin
     let resolved = false;
     onSnapshot(
       collection(db, colName),
+      { includeMetadataChanges: true },
       (snap) => {
         const rows = snap.docs.map((d) => ({ ...d.data() }));
         colCache.set(colName, rows);
+        if (snap.metadata.hasPendingWrites) {
+          colPendingWrites.add(colName);
+        } else {
+          colPendingWrites.delete(colName);
+        }
+        emitSyncState();
         if (!resolved) {
           resolved = true;
           colPromises.delete(colName);
@@ -177,7 +185,11 @@ async function getAllDocs<T = Record<string, any>>(db: Firestore, colName: strin
         colPromises.delete(colName);
         if (!resolved) {
           resolved = true;
-          getDocs(collection(db, colName))
+          const offlineFallback =
+            typeof navigator !== 'undefined' && !navigator.onLine
+              ? getDocsFromCache(collection(db, colName))
+              : getDocs(collection(db, colName)).catch(() => getDocsFromCache(collection(db, colName)));
+          offlineFallback
             .then((s) => {
               const rows = s.docs.map((d) => ({ ...d.data() }));
               colCache.set(colName, rows);
@@ -225,11 +237,21 @@ function prewarmClinicStore(db: Firestore) {
 }
 
 let pendingSyncCount = 0;
+const colPendingWrites = new Set<string>();
 const syncListeners = new Set<(pending: number) => void>();
+
+function getTotalPendingSync(): number {
+  return Math.max(pendingSyncCount, colPendingWrites.size);
+}
+
+function emitSyncState() {
+  const total = getTotalPendingSync();
+  for (const cb of syncListeners) cb(total);
+}
 
 export function subscribeCloudSync(cb: (pending: number) => void): () => void {
   syncListeners.add(cb);
-  cb(pendingSyncCount);
+  cb(getTotalPendingSync());
   return () => {
     syncListeners.delete(cb);
   };
@@ -237,19 +259,17 @@ export function subscribeCloudSync(cb: (pending: number) => void): () => void {
 
 function notifySync(delta: number) {
   pendingSyncCount = Math.max(0, pendingSyncCount + delta);
-  for (const cb of syncListeners) cb(pendingSyncCount);
+  emitSyncState();
 }
 
 /**
- * Instant Offline-First Atomic Commit:
- * Firestore persistentLocalCache writes the ENTIRE batch atomically to IndexedDB
- * and updates all live onSnapshot RAM caches in ~5ms.
- * Waiting up to 120ms catches fast servers while preventing Pakistan->US 1-4s RTT freezes!
+ * Offline-First Non-Blocking Single Write Helper:
+ * Writes locally into Firestore IndexedDB immediately (~5ms) so offline operations
+ * NEVER freeze waiting for server ACK, and automatically sync when internet returns!
  */
-function commitFast(wb: ReturnType<typeof writeBatch>): Promise<void> {
+function writeFast(op: Promise<unknown>): Promise<void> {
   notifySync(1);
-  const p = wb
-    .commit()
+  const p = op
     .catch((err) => {
       console.error('Cloud Firestore sync error:', err);
     })
@@ -260,9 +280,37 @@ function commitFast(wb: ReturnType<typeof writeBatch>): Promise<void> {
     return Promise.resolve();
   }
   return Promise.race([
-    p,
+    p.then(() => undefined),
     new Promise<void>((resolve) => setTimeout(resolve, 120)),
   ]);
+}
+
+/**
+ * Offline-First Document Read Helper:
+ * When offline, reads directly from IndexedDB local cache (<3ms, zero hang!).
+ * When online, checks local cache first and falls back to Cloud Firestore server.
+ */
+async function getDocOfflineSafe(ref: DocumentReference) {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return getDocFromCache(ref);
+  }
+  try {
+    const cached = await getDocFromCache(ref);
+    if (cached.exists()) return cached;
+  } catch {
+    // Not in local cache yet — fetch from Cloud Firestore
+  }
+  return getDoc(ref);
+}
+
+/**
+ * Instant Offline-First Atomic Commit:
+ * Firestore persistentLocalCache writes the ENTIRE batch atomically to IndexedDB
+ * and updates all live onSnapshot RAM caches in ~5ms.
+ * Waiting up to 120ms catches fast servers while preventing Pakistan->US 1-4s RTT freezes!
+ */
+function commitFast(wb: ReturnType<typeof writeBatch>): Promise<void> {
+  return writeFast(wb.commit());
 }
 
 let lastGenId = 0;
@@ -335,7 +383,7 @@ async function addAudit(
   }
 ) {
   const rec = buildAuditRecord(entry);
-  await setDoc(doc(db, 'audit_logs', String(rec.id)), rec.data);
+  await writeFast(setDoc(doc(db, 'audit_logs', String(rec.id)), rec.data));
 }
 
 let seedPromise: Promise<void> | null = null;
@@ -364,7 +412,22 @@ async function ensureSeeded(db: Firestore): Promise<void> {
         return;
       }
     } catch {
-      // Cold browser cache — check server below
+      // Cold browser cache — check if device is currently offline before hitting server
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        try {
+          const cachedUsers = await getDocsFromCache(collection(db, 'users'));
+          if (!cachedUsers.empty) {
+            seededDone = true;
+            return;
+          }
+        } catch {
+          // ignore
+        }
+        seedPromise = null;
+        throw new Error(
+          'Internet band hai: Pehli dafa is device par ERP kholne ke liye 1 martaba internet zaroori hai. Ek dafa online open hone ke baad poora ERP offline bhi chalega.'
+        );
+      }
     }
     const marker = await getDoc(markerRef);
     if (marker.exists() && marker.data()?.seeded === true) {
@@ -1139,7 +1202,7 @@ export async function firebaseApiRequest(
         summary: lockUntil ? `Account locked after 5 failed attempts` : `Failed login attempt (${attempts}/5)`,
       });
       wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
-      await wb.commit();
+      await commitFast(wb);
       throw new Error(
         lockUntil
           ? 'Account locked for 15 minutes after 5 failed attempts.'
@@ -1249,7 +1312,7 @@ export async function firebaseApiRequest(
       after: { preferred_theme: th },
     });
     wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
-    await wb.commit();
+    await commitFast(wb);
     return { theme: th, ok: true };
   }
 
@@ -1281,7 +1344,7 @@ export async function firebaseApiRequest(
       summary: `${user.fullName} changed their own account password`,
     });
     wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
-    await wb.commit();
+    await commitFast(wb);
     return { ok: true };
   }
 
@@ -1350,7 +1413,7 @@ export async function firebaseApiRequest(
       after: { username, fullName, role, allowedModules, canViewCnic: Boolean(canViewCnic) },
     });
     wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
-    await wb.commit();
+    await commitFast(wb);
     return { id, username, fullName, role };
   }
 
@@ -1390,7 +1453,7 @@ export async function firebaseApiRequest(
       after: updates,
     });
     wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
-    await wb.commit();
+    await commitFast(wb);
     return { ok: true };
   }
 
@@ -1416,7 +1479,7 @@ export async function firebaseApiRequest(
       after: body,
     });
     wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
-    await wb.commit();
+    await commitFast(wb);
     return { ok: true };
   }
 
@@ -1450,7 +1513,7 @@ export async function firebaseApiRequest(
     const payAmt = roundMoney(Number(body.amount));
     if (!payAmt || payAmt <= 0) throw new Error('Valid positive payment amount required.');
     const patRef = doc(db, 'patients', String(id));
-    const patSnap = await getDoc(patRef);
+    const patSnap = await getDocOfflineSafe(patRef);
     if (!patSnap.exists()) throw new Error('Customer not found.');
     const pat = patSnap.data() as any;
     if (payAmt > roundMoney(pat.balance_due) + 0.01) {
@@ -1504,7 +1567,7 @@ export async function firebaseApiRequest(
       after: { balance_due: newBal, collected: payAmt },
     });
     wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
-    await wb.commit();
+    await commitFast(wb);
     return { previousBalance: pat.balance_due, collected: payAmt, newBalance: newBal };
   }
 
@@ -1524,13 +1587,13 @@ export async function firebaseApiRequest(
       throw new Error(`Company "${name}" already exists.`);
     }
     const id = makeFastId();
-    await setDoc(doc(db, 'companies', String(id)), {
+    await writeFast(setDoc(doc(db, 'companies', String(id)), {
       id,
       branch_id: 1,
       name,
       short_code: String(body.shortCode || name.slice(0, 3)).toUpperCase(),
       is_active: 1,
-    });
+    }));
     return { id, name };
   }
 
@@ -1839,7 +1902,7 @@ export async function firebaseApiRequest(
       ip_address: 'Cloud-Web',
       created_at: now,
     });
-    await wb.commit();
+    await commitFast(wb);
     return { id: batchId };
   }
 
@@ -1847,7 +1910,7 @@ export async function firebaseApiRequest(
   if (priceBatchMatch && method === 'PATCH') {
     const id = Number(priceBatchMatch[1]);
     const ref = doc(db, 'batches', String(id));
-    const snap = await getDoc(ref);
+    const snap = await getDocOfflineSafe(ref);
     if (!snap.exists()) throw new Error('Batch not found.');
     const batch = snap.data() as any;
     const nextSale = roundMoney(Number(body.salePriceBase));
@@ -1868,7 +1931,7 @@ export async function firebaseApiRequest(
       after: { sale_price_base: nextSale },
     });
     wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
-    await wb.commit();
+    await commitFast(wb);
     return {
       ok: true,
       warning: nextSale < batch.purchase_price_base ? 'Warning: Sale price is lower than purchase cost.' : null,
@@ -1903,7 +1966,7 @@ export async function firebaseApiRequest(
       after: { target: tgt.name, movedBatches },
     });
     wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
-    await wb.commit();
+    await commitFast(wb);
     return { ok: true, movedBatches, mergedFrom: src.name, mergedInto: tgt.name };
   }
 
@@ -1930,7 +1993,7 @@ export async function firebaseApiRequest(
     let opCount = 0;
     const flushBatch = async () => {
       if (opCount > 0) {
-        await wb.commit();
+        await commitFast(wb);
         wb = writeBatch(db);
         opCount = 0;
       }
@@ -2082,7 +2145,7 @@ export async function firebaseApiRequest(
       summary: `Physical stock audit: ${items.length} checked, ${mismatchCount} mismatches`,
     });
     wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
-    await wb.commit();
+    await commitFast(wb);
     return { auditId, totalChecked: items.length, mismatchCount };
   }
 
@@ -2120,7 +2183,7 @@ export async function firebaseApiRequest(
     });
     const aud = buildAuditRecord({ user, module: 'PHARMACY', action: 'SUPPLIER_CREATE', entityType: 'SUPPLIER', entityId: id, summary: `Added supplier "${name}"` });
     wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
-    await wb.commit();
+    await commitFast(wb);
     return { id, name };
   }
 
@@ -2236,7 +2299,7 @@ export async function firebaseApiRequest(
       after: { balance_payable: nextPay },
     });
     wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
-    await wb.commit();
+    await commitFast(wb);
     return { ok: true, newPayable: nextPay };
   }
 
@@ -2780,7 +2843,7 @@ export async function firebaseApiRequest(
     const id = makeFastId();
     const now = getPktIsoNow();
     const label = String(body.label || body.customerName || `Hold ${now.slice(11, 16)}`).trim();
-    await setDoc(doc(db, 'held_bills', String(id)), {
+    await writeFast(setDoc(doc(db, 'held_bills', String(id)), {
       id,
       branch_id: 1,
       label,
@@ -2789,12 +2852,12 @@ export async function firebaseApiRequest(
       payload_json: JSON.stringify(body.payload || {}),
       created_by: user.id,
       created_at: now,
-    });
+    }));
     return { id, label };
   }
   const delHoldMatch = pathname.match(/^\/api\/pharmacy\/held-bills\/(\d+)$/);
   if (delHoldMatch && method === 'DELETE') {
-    await deleteDoc(doc(db, 'held_bills', delHoldMatch[1]));
+    await writeFast(deleteDoc(doc(db, 'held_bills', delHoldMatch[1])));
     return { ok: true };
   }
 
@@ -2822,7 +2885,7 @@ export async function firebaseApiRequest(
     if (['STOCK_ADJUSTMENT', 'SUPPLIER_RETURN', 'EXPIRED_WRITE_OFF'].includes(row.request_type)) {
       const bid = Number(payload.batchId || row.entity_id);
       const bRef = doc(db, 'batches', String(bid));
-      const bSnap = await getDoc(bRef);
+      const bSnap = await getDocOfflineSafe(bRef);
       if (!bSnap.exists()) throw new Error('Batch not found.');
       const batch = bSnap.data() as any;
       let delta = Math.round(Number(payload.qtyDeltaBase) || 0);
@@ -2858,7 +2921,7 @@ export async function firebaseApiRequest(
         after: { qty_base: nextQty },
       });
       wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
-      await wb.commit();
+      await commitFast(wb);
       return { batchId: bid, newQty: nextQty };
     }
 
@@ -2866,14 +2929,14 @@ export async function firebaseApiRequest(
       const invId = Number(payload.invoiceId || row.entity_id);
       const siId = Number(payload.saleItemId);
       const retQty = Math.round(Number(payload.returnQtyBase) || 0);
-      const [invSnap, siSnap] = await Promise.all([getDoc(doc(db, 'invoices', String(invId))), getDoc(doc(db, 'sale_items', String(siId)))]);
+      const [invSnap, siSnap] = await Promise.all([getDocOfflineSafe(doc(db, 'invoices', String(invId))), getDocOfflineSafe(doc(db, 'sale_items', String(siId)))]);
       if (!invSnap.exists() || !siSnap.exists()) throw new Error('Invoice or item not found.');
       const inv = invSnap.data() as any;
       const item = siSnap.data() as any;
       if (retQty <= 0 || retQty > item.qty_base - (item.returned_qty_base || 0)) throw new Error('Invalid return quantity.');
 
       const bRef = doc(db, 'batches', String(item.batch_id));
-      const bSnap = await getDoc(bRef);
+      const bSnap = await getDocOfflineSafe(bRef);
       const batch = bSnap.data() as any;
       const nextBQty = batch.qty_base + retQty;
       const ratio = retQty / item.qty_base;
@@ -2891,7 +2954,7 @@ export async function firebaseApiRequest(
       });
       if (reduceDue > 0 && inv.patient_id) {
         const pRef = doc(db, 'patients', String(inv.patient_id));
-        const p = (await getDoc(pRef)).data() as any;
+        const p = (await getDocOfflineSafe(pRef)).data() as any;
         if (p) wb.update(pRef, { balance_due: Math.max(0, roundMoney(p.balance_due - reduceDue)) });
       }
       if (cashRef > 0) {
@@ -2935,14 +2998,14 @@ export async function firebaseApiRequest(
         summary: `Customer return approved on ${inv.invoice_no} (+${retQty} restored to ${item.batch_no_snapshot})`,
       });
       wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
-      await wb.commit();
+      await commitFast(wb);
       return { restoredQty: retQty, refund };
     }
 
     if (row.request_type === 'SALE_CANCEL') {
       const invId = Number(payload.invoiceId || row.entity_id);
       const invRef = doc(db, 'invoices', String(invId));
-      const invSnap = await getDoc(invRef);
+      const invSnap = await getDocOfflineSafe(invRef);
       if (!invSnap.exists()) throw new Error('Invoice not found.');
       const inv = invSnap.data() as any;
       if (inv.payment_status === 'CANCELLED') throw new Error('Already cancelled.');
@@ -2978,7 +3041,7 @@ export async function firebaseApiRequest(
       }
       if (inv.due_amount > 0 && inv.patient_id) {
         const pRef = doc(db, 'patients', String(inv.patient_id));
-        const p = (await getDoc(pRef)).data() as any;
+        const p = (await getDocOfflineSafe(pRef)).data() as any;
         if (p) wb.update(pRef, { balance_due: Math.max(0, roundMoney(p.balance_due - inv.due_amount)) });
       }
       if (inv.paid_amount > 0) {
@@ -3007,7 +3070,7 @@ export async function firebaseApiRequest(
         summary: `Cancelled invoice ${inv.invoice_no} — stock restored to original batches (${row.reason})`,
       });
       wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
-      await wb.commit();
+      await commitFast(wb);
       return { status: 'CANCELLED' };
     }
     return {};
@@ -3035,7 +3098,7 @@ export async function firebaseApiRequest(
     };
     if (!row.reason) throw new Error('Mandatory reason is required.');
     if (isOwner) {
-      await setDoc(doc(db, 'approval_requests', String(id)), row);
+      await writeFast(setDoc(doc(db, 'approval_requests', String(id)), row));
       const result = await executeCloudApproval(row);
       return { id, status: 'APPROVED', executed: true, result };
     }
@@ -3050,7 +3113,7 @@ export async function firebaseApiRequest(
       summary: `Submitted ${row.request_type} for Owner approval: ${row.summary}`,
     });
     wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
-    await wb.commit();
+    await commitFast(wb);
     return { id, status: 'PENDING', executed: false };
   }
 
@@ -3059,7 +3122,7 @@ export async function firebaseApiRequest(
     assertRole(user, ['OWNER']);
     const id = Number(decideMatch[1]);
     const ref = doc(db, 'approval_requests', String(id));
-    const snap = await getDoc(ref);
+    const snap = await getDocOfflineSafe(ref);
     if (!snap.exists()) throw new Error('Approval not found.');
     const row = snap.data() as any;
     if (row.status !== 'PENDING') throw new Error(`Already ${row.status}.`);
@@ -3076,7 +3139,7 @@ export async function firebaseApiRequest(
         summary: `Rejected ${row.request_type} #${id}: ${row.summary}`,
       });
     }
-    await updateDoc(ref, { status: decision, reviewed_by: user.id, reviewed_at: getPktIsoNow(), review_note: String(body.reviewNote || '') });
+    await writeFast(updateDoc(ref, { status: decision, reviewed_by: user.id, reviewed_at: getPktIsoNow(), review_note: String(body.reviewNote || '') }));
     return { ok: true, status: decision, result };
   }
 
@@ -3366,14 +3429,14 @@ export async function firebaseApiRequest(
       summary: `Cash closing submitted: Expected Rs. ${p.expectedCash}, Counted Rs. ${counted}, Variance Rs. ${variance}`,
     });
     wb.set(doc(db, 'audit_logs', String(aud.id)), aud.data);
-    await wb.commit();
+    await commitFast(wb);
     return { id, expectedCash: p.expectedCash, countedCash: counted, variance };
   }
 
   const verifyClosingMatch = pathname.match(/^\/api\/pharmacy\/reports\/cash-closing\/(\d+)\/verify$/);
   if (verifyClosingMatch && method === 'PATCH') {
     assertRole(user, ['OWNER']);
-    await updateDoc(doc(db, 'daily_closings', verifyClosingMatch[1]), { verified_by: user.id, verified_at: getPktIsoNow() });
+    await writeFast(updateDoc(doc(db, 'daily_closings', verifyClosingMatch[1]), { verified_by: user.id, verified_at: getPktIsoNow() }));
     return { ok: true };
   }
 

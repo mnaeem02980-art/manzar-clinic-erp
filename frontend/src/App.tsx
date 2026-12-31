@@ -23,6 +23,9 @@ import {
   KeyRound,
   CheckCircle2,
   RefreshCw,
+  Wifi,
+  WifiOff,
+  Download,
 } from 'lucide-react';
 import {
   apiRequest,
@@ -40,7 +43,31 @@ import {
   forceAppUpdateNow,
   isUserEditingForm,
   startLiveVersionWatcher,
+  subscribeOfflineReady,
 } from './lib/liveUpdater';
+
+const CACHED_SESSION_KEY = 'manzar_erp_cached_session_v1';
+
+function readCachedSession(): { user: AuthUser; modules: ModuleItem[]; clinic: ClinicInfo } | null {
+  try {
+    const raw = localStorage.getItem(CACHED_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed?.user?.id && parsed?.clinic) return parsed;
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function saveCachedSession(data: { user: AuthUser; modules: ModuleItem[]; clinic: ClinicInfo } | null) {
+  try {
+    if (data) localStorage.setItem(CACHED_SESSION_KEY, JSON.stringify(data));
+    else localStorage.removeItem(CACHED_SESSION_KEY);
+  } catch {
+    // ignore
+  }
+}
 import { applyThemeDom, getSavedTheme } from './themes';
 import { DisplayModeButton } from './components/DisplayModeButton';
 import { PrintProvider } from './lib/printContext';
@@ -112,16 +139,31 @@ export function App() {
   const [passSuccess, setPassSuccess] = useState('');
   const [passSaving, setPassSaving] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+  const [offlineReady, setOfflineReady] = useState(false);
+  const [reconnectedToast, setReconnectedToast] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [pendingSync, setPendingSync] = useState(0);
   const [updateAvailable, setUpdateAvailable] = useState<string | null>(null);
   const [liveSyncRev, setLiveSyncRev] = useState(0);
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
+  const wasOfflineRef = useRef<boolean>(typeof navigator !== 'undefined' ? !navigator.onLine : false);
   const themeSaveTimer = useRef<number | null>(null);
   const mainScrollRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    return startLiveVersionWatcher((nextVer) => setUpdateAvailable(nextVer));
+    const unsubVer = startLiveVersionWatcher((nextVer) => setUpdateAvailable(nextVer));
+    const unsubSw = subscribeOfflineReady(setOfflineReady);
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    return () => {
+      unsubVer();
+      unsubSw();
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+    };
   }, []);
 
   useEffect(() => {
@@ -151,11 +193,24 @@ export function App() {
   }, [activeTab]);
 
   useEffect(() => {
-    const on = () => setIsOnline(true);
-    const off = () => setIsOnline(false);
+    let reconnectTimer: number | null = null;
+    const on = () => {
+      setIsOnline(true);
+      if (wasOfflineRef.current) {
+        wasOfflineRef.current = false;
+        setReconnectedToast(true);
+        reconnectTimer = window.setTimeout(() => setReconnectedToast(false), 6000);
+      }
+    };
+    const off = () => {
+      wasOfflineRef.current = true;
+      setIsOnline(false);
+      setReconnectedToast(false);
+    };
     window.addEventListener('online', on);
     window.addEventListener('offline', off);
     return () => {
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
       window.removeEventListener('online', on);
       window.removeEventListener('offline', off);
     };
@@ -165,25 +220,45 @@ export function App() {
     applyThemeDom(theme);
   }, [theme]);
 
-  // Restore active session on refresh
+  // Restore active session on refresh (INSTANT offline-first hydration + live cloud verification!)
   useEffect(() => {
     const token = getToken();
     if (!token) {
+      saveCachedSession(null);
       setBooting(false);
       return;
+    }
+    const cached = readCachedSession();
+    if (cached) {
+      setUser(cached.user);
+      setModules(cached.modules || []);
+      setClinic(cached.clinic);
+      if (cached.user.preferredTheme) {
+        setTheme(cached.user.preferredTheme);
+        applyThemeDom(cached.user.preferredTheme);
+      }
+      setBooting(false);
     }
     apiRequest<{ user: AuthUser; modules: ModuleItem[]; clinic: ClinicInfo }>('/api/auth/me')
       .then((res) => {
         setUser(res.user);
         setModules(res.modules);
         setClinic(res.clinic);
+        saveCachedSession(res);
         if (res.user.preferredTheme) {
           setTheme(res.user.preferredTheme);
           applyThemeDom(res.user.preferredTheme);
         }
       })
-      .catch(() => {
-        setToken('');
+      .catch((err) => {
+        // When offline, keep the cached logged-in session intact so the clinic never stops!
+        if (!navigator.onLine && cached) return;
+        const msg = String(err?.message || '');
+        if (/Authentication required|Invalid session|inactive|deactivated/i.test(msg) || !cached) {
+          setToken('');
+          saveCachedSession(null);
+          setUser(null);
+        }
       })
       .finally(() => setBooting(false));
   }, []);
@@ -227,8 +302,19 @@ export function App() {
 
   const handleLogout = () => {
     setToken('');
+    saveCachedSession(null);
     setUser(null);
     setActiveTab('dashboard');
+  };
+
+  const handleInstallApp = async () => {
+    if (!installPrompt) return;
+    try {
+      await installPrompt.prompt();
+      setInstallPrompt(null);
+    } catch {
+      // ignore
+    }
   };
 
   const handleChangeOwnPassword = async (e: React.FormEvent) => {
@@ -300,6 +386,7 @@ export function App() {
           setUser(data.user);
           setModules(data.modules);
           setClinic(data.clinic);
+          saveCachedSession(data);
           if (data.user.preferredTheme) {
             setTheme(data.user.preferredTheme);
             applyThemeDom(data.user.preferredTheme);
@@ -350,18 +437,22 @@ export function App() {
 
       <div className="mt-2 px-2 py-1.5 rounded-xl bg-white/5 text-[11px] flex items-center gap-2 shrink-0">
         <span
-          className={`w-2 h-2 rounded-full ${
+          className={`w-2 h-2 rounded-full shrink-0 ${
             !isOnline ? 'bg-amber-400' : pendingSync > 0 ? 'bg-sky-400 animate-ping' : 'bg-emerald-400 animate-pulse'
           }`}
         />
-        <span>
+        <span className="truncate">
           {isFirebaseCloudMode()
             ? !isOnline
-              ? 'Offline Cache · Auto-Sync'
+              ? pendingSync > 0
+                ? `Offline Mode · ${pendingSync} Queued`
+                : 'Offline Mode · Working Local'
               : pendingSync > 0
-              ? 'Syncing to Cloud...'
+              ? `Syncing ${pendingSync} to Cloud...`
+              : offlineReady
+              ? 'Online + Offline Ready'
               : 'Cloud Firestore · Live Sync'
-            : 'Local SQLite WAL · Live'}
+            : 'Local SQLite WAL · Offline Ready'}
         </span>
       </div>
 
@@ -430,6 +521,16 @@ export function App() {
           <KeyRound className="w-4 h-4" />
           <span>Change My Password</span>
         </button>
+        {installPrompt && (
+          <button
+            type="button"
+            onClick={handleInstallApp}
+            className="nav-item bg-emerald-500/20 text-emerald-200 hover:text-white hover:bg-emerald-500/35"
+          >
+            <Download className="w-4 h-4 shrink-0" />
+            <span className="truncate">Install Offline App</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={() => forceAppUpdateNow()}
@@ -519,12 +620,82 @@ export function App() {
               </div>
             </div>
 
-            <div className="shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <span
+                data-testid="network-sync-badge"
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-[10px] sm:text-[11px] font-bold border ${
+                  !isOnline
+                    ? 'bg-amber-500/15 text-amber-700 border-amber-500/40'
+                    : pendingSync > 0
+                    ? 'bg-sky-500/15 text-sky-700 border-sky-500/40'
+                    : 'bg-emerald-500/15 text-emerald-700 border-emerald-500/35'
+                }`}
+                title={
+                  !isOnline
+                    ? 'Offline Mode Active — All entries saved locally and will auto-sync when internet returns'
+                    : pendingSync > 0
+                    ? `Syncing ${pendingSync} offline change(s) to Cloud Firestore`
+                    : 'Online & Offline Ready — Connected to Cloud Firestore'
+                }
+              >
+                {!isOnline ? (
+                  <>
+                    <WifiOff className="w-3.5 h-3.5 shrink-0" />
+                    <span>{pendingSync > 0 ? `Offline (${pendingSync})` : 'Offline'}</span>
+                  </>
+                ) : pendingSync > 0 ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin" />
+                    <span>Syncing</span>
+                  </>
+                ) : (
+                  <>
+                    <Wifi className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">{offlineReady ? 'Online · Offline Ready' : 'Online'}</span>
+                    <span className="sm:hidden">Online</span>
+                  </>
+                )}
+              </span>
               <DisplayModeButton theme={theme} onThemeChange={handleThemeChange} />
             </div>
           </header>
 
-          {updateAvailable && (
+          {!isOnline && (
+            <div
+              data-testid="offline-mode-banner"
+              className="shrink-0 bg-amber-500 text-slate-950 px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] sm:text-xs font-bold shadow-sm"
+            >
+              <span className="flex items-center gap-1.5 min-w-0">
+                <WifiOff className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  Offline Mode Active — POS, Stock, OPD, Lab, USG, Surgery, SVD, Udhaar &amp; Print 100% chal rahe hain. Internet aate hi auto-sync hoga!
+                </span>
+              </span>
+              {pendingSync > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-slate-950/15 text-[10px] font-extrabold shrink-0">
+                  {pendingSync} Saved Local
+                </span>
+              )}
+            </div>
+          )}
+
+          {isOnline && reconnectedToast && (
+            <div
+              data-testid="reconnected-sync-banner"
+              className="shrink-0 bg-emerald-600 text-white px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] sm:text-xs font-bold shadow-sm"
+            >
+              <span className="flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {pendingSync > 0
+                    ? `Internet wapas aa gaya — ${pendingSync} offline record(s) Cloud par auto-sync ho rahe hain...`
+                    : 'Internet wapas aa gaya — Saara offline data Cloud Firestore par kamyabi se sync ho gaya!'}
+                </span>
+              </span>
+            </div>
+          )}
+
+          {updateAvailable && isOnline && (
             <div className="shrink-0 bg-emerald-600 text-white px-3 py-2 flex items-center justify-between gap-2 text-xs font-bold shadow">
               <span className="truncate">Naya Clinic ERP Update live aa gaya hai — abhi update karein!</span>
               <button

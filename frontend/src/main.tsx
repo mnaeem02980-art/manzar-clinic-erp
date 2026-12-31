@@ -2,10 +2,15 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
+import { registerOfflineServiceWorker } from './lib/liveUpdater';
+
+// Register Offline-First Service Worker so the full ERP boots & works even with 0% internet!
+registerOfflineServiceWorker();
 
 // Self-healing guard: if a mobile tab was left open across a new Firebase deploy
-// and tries to load an outdated lazy asset (like PDF/Excel exporter), cleanly reload once.
+// and tries to load an outdated lazy asset (like PDF/Excel exporter), cleanly reload once (only when online!).
 function autoReloadOnStaleAsset(errMsg: string) {
+  if (!navigator.onLine) return;
   if (!/Failed to fetch dynamically imported module|Importing a module script failed|ChunkLoadError/i.test(errMsg)) {
     return;
   }

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ShieldCheck, Lock, User, Sparkles, AlertCircle, Eye, EyeOff } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ShieldCheck, Lock, User, Sparkles, AlertCircle, Eye, EyeOff, Wifi, WifiOff } from 'lucide-react';
 import { apiRequest, setToken, type AuthUser, type ClinicInfo, type ModuleItem } from '../lib/api';
 import { DisplayModeButton } from './DisplayModeButton';
 
@@ -24,6 +24,18 @@ export const LoginView: React.FC<Props> = ({ theme, onThemeChange, onLoginSucces
   const [showQuickFill, setShowQuickFill] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [isOnline, setIsOnline] = useState<boolean>(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+
+  useEffect(() => {
+    const on = () => setIsOnline(true);
+    const off = () => setIsOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -97,7 +109,19 @@ export const LoginView: React.FC<Props> = ({ theme, onThemeChange, onLoginSucces
 
         {/* Right Login Form */}
         <div className="p-7 md:col-span-3 flex flex-col justify-center">
-          <h2 className="text-xl font-bold text-primary-c">Staff Sign In</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xl font-bold text-primary-c">Staff Sign In</h2>
+            <span
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                isOnline
+                  ? 'bg-emerald-500/15 text-emerald-700'
+                  : 'bg-amber-500/15 text-amber-700'
+              }`}
+            >
+              {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+              {isOnline ? 'Online + Offline Ready' : 'Offline Mode · Cached Login Works'}
+            </span>
+          </div>
           <p className="text-sm text-secondary-c mt-1">
             Har staff apna alag username aur password istemal kare (shared login allowed nahi).
           </p>

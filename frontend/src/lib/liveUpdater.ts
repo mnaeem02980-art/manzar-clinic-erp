@@ -1,6 +1,62 @@
 export const APP_BUILD_VERSION: string =
   typeof __APP_BUILD_VERSION__ !== 'undefined' ? __APP_BUILD_VERSION__ : 'dev';
 
+let swReadyFlag = false;
+const swReadyListeners = new Set<(ready: boolean) => void>();
+
+export function subscribeOfflineReady(cb: (ready: boolean) => void): () => void {
+  swReadyListeners.add(cb);
+  cb(swReadyFlag);
+  return () => {
+    swReadyListeners.delete(cb);
+  };
+}
+
+function setSwReady(v: boolean) {
+  swReadyFlag = v;
+  for (const cb of swReadyListeners) cb(v);
+}
+
+export function registerOfflineServiceWorker(): void {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+  if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+    return;
+  }
+  // In Vite dev mode, skip SW so HMR stays clean
+  if (APP_BUILD_VERSION === 'dev') return;
+
+  window.addEventListener('load', () => {
+    navigator.serviceWorker
+      .register('/sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        if (reg.active) setSwReady(true);
+        reg.addEventListener('updatefound', () => {
+          const installing = reg.installing;
+          if (!installing) return;
+          installing.addEventListener('statechange', () => {
+            if (installing.state === 'installed' || installing.state === 'activated') {
+              setSwReady(true);
+              if (navigator.serviceWorker.controller) {
+                installing.postMessage({ type: 'SKIP_WAITING' });
+              }
+            }
+          });
+        });
+        // Check for SW updates whenever internet returns
+        window.addEventListener('online', () => {
+          reg.update().catch(() => {});
+        });
+      })
+      .catch(() => {
+        // Ignore if browser restricts SW (e.g. private iframe)
+      });
+  });
+
+  navigator.serviceWorker.ready
+    .then(() => setSwReady(true))
+    .catch(() => {});
+}
+
 export function cleanUpdateQueryParam(): void {
   if (typeof window === 'undefined') return;
   try {
@@ -16,18 +72,33 @@ export function cleanUpdateQueryParam(): void {
 
 export async function forceAppUpdateNow(targetVersion?: string): Promise<void> {
   if (typeof window === 'undefined') return;
+  // NEVER wipe offline cache when the device is currently offline!
+  if (!navigator.onLine) {
+    window.location.reload();
+    return;
+  }
   try {
-    if ('caches' in window) {
-      const keys = await window.caches.keys();
-      await Promise.all(keys.map((k) => window.caches.delete(k)));
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration('/sw.js');
+      if (reg) {
+        await reg.update().catch(() => {});
+        if (reg.waiting) {
+          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+        }
+      }
     }
   } catch {
     // ignore
   }
   try {
-    if ('serviceWorker' in navigator) {
-      const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(regs.map((r) => r.unregister()));
+    if ('caches' in window) {
+      const keys = await window.caches.keys();
+      // Keep the newly installing SW cache if it matches targetVersion; delete older caches
+      await Promise.all(
+        keys
+          .filter((k) => !targetVersion || !k.endsWith(targetVersion))
+          .map((k) => window.caches.delete(k))
+      );
     }
   } catch {
     // ignore
